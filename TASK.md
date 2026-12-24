@@ -19,36 +19,36 @@
 - Fabricated or dangling citations → TASK-1.3/2.2: invalid `[n]` markers stripped, only retrieved chunks cited, no-sources path calls no provider.
 - Embedding identity mismatch after provider switch → TASK-1.3/4.3: retrieval filters by provider+model and README documents re-ingest requirement.
 
-## Execution order — UI sớm (MVP → hoàn thiện)
+## Execution order — Priority (P0 UI sớm → P1 → P2 hoàn thiện)
 
-> **Rule cho AI chạy auto:** làm **M1 → M2 → M3**, không theo số task tăng dần. Ở **M1**, mỗi task chỉ cần happy-path + test chạy được + UI thao tác được; PDF/URL/SSRF guard đầy đủ, provider OpenAI-compatible, retry/backoff, e2e và README đầy đủ dồn sang **M3**. Không đánh dấu `[x]` cho yêu cầu thuộc M3.
+> **Rule cho AI chạy auto:** làm theo **priority P0 → P1 → P2**, không theo số task tăng dần và không gắn mốc ngày. Ở **P0**, mỗi task chỉ cần happy-path + test chạy được + UI thao tác được; PDF/URL/SSRF guard đầy đủ, provider OpenAI-compatible, retry/backoff, e2e và README đầy đủ dồn sang **P2**. Không đánh dấu `[x]` cho yêu cầu thuộc P2.
 
-### M1 — Demo slice (UI chat có citation + sources, sớm nhất)
+### P0 — Demo slice (priority cao nhất: UI chat có citation + sources)
 
 1. `0.1` foundation (healthz + CI tối thiểu + pgvector image + xoá todo)
 2. `0.2` workspace schema + extension `vector` + signup provisioning
 3. `0.3` app shell + nav (Sources, Chat, MCP Keys placeholder)
 4. `1.1` schema sources/chunks/ingestion_jobs + vector/HNSW index
-5. `1.2` **chỉ `chunkText` + `extractUpload` cho `.md`/`.txt`** (PDF parser, HTML/URL extractor, SSRF guard → M3)
-6. `1.3` **chỉ mock embeddings + mock chat + `retrieveChunks` workspace-scoped + `parseCitations`** (OpenAI-compatible providers → M3)
-7. `1.4` worker happy path (claim `FOR UPDATE SKIP LOCKED`, paste → chunk → embed → `ready`, `fileBytes=null`; retry/backoff/stale → M3)
-8. `1.5` **chỉ `source.createPaste/list/get/delete`** (upload bytes/url/retry/errors đầy đủ → M3)
-9. `1.6` Sources UI (Add Paste tab, list, detail chunks; Upload/URL tabs, polling, retry → M3)
+5. `1.2` **chỉ `chunkText` + `extractUpload` cho `.md`/`.txt`** (PDF parser, HTML/URL extractor, SSRF guard → P2)
+6. `1.3` **chỉ mock embeddings + mock chat + `retrieveChunks` workspace-scoped + `parseCitations`** (OpenAI-compatible providers → P2)
+7. `1.4` worker happy path (claim `FOR UPDATE SKIP LOCKED`, paste → chunk → embed → `ready`, `fileBytes=null`; retry/backoff/stale → P2)
+8. `1.5` **chỉ `source.createPaste/list/get/delete`** (upload bytes/url/retry/errors đầy đủ → P2)
+9. `1.6` Sources UI (Add Paste tab, list, detail chunks; Upload/URL tabs, polling, retry → P2)
 10. `2.1` conversations + messages schema
-11. `2.2` `message.send` happy path (retrieve → mock chat → citations → persist; rollback/no-sources/history đầy đủ → M3)
-12. `2.3` Chat UI (thread + citation cards + markdown; sidebar delete/error states → M3)
+11. `2.2` `message.send` happy path (retrieve → mock chat → citations → persist; rollback/no-sources/history đầy đủ → P2)
+12. `2.3` Chat UI (thread + citation cards + markdown; sidebar delete/error states → P2)
 13. `4.1` seed rút gọn: demo user + 4 handbook Markdown docs (Refund Policy, Plans, SLA, Rate Limits) đã `ready` + 1 conversation có citation
 14. `4.3` **chỉ Dockerfile + README tối thiểu (pitch + demo login, ghi rõ live chạy mock provider) + deploy Coolify với `pgvector/pgvector:pg16`**
 
-**M1 Gate:** `bun run lint && bun run test && bun run build` xanh · login demo · thấy 4 sources `ready` · hỏi về refund ra câu trả lời có citation trỏ đúng source · live URL chạy được.
+**P0 Gate:** `bun run lint && bun run test && bun run build` xanh · login demo · thấy 4 sources `ready` · hỏi về refund ra câu trả lời có citation trỏ đúng source · live URL chạy được.
 
-### M2 — MCP server + keys (điểm khác biệt "AI agent support")
+### P1 — MCP server + keys (điểm khác biệt "AI agent support")
 
 `3.1` → `3.2` → `3.3` (API keys, `/mcp` Streamable HTTP 3 tools, keys UI + config snippet) → bổ sung demo MCP key vào `4.1`.
 
-**M2 Gate:** auth 401 tối thiểu, `initialize/listTools/callTool` với `search_docs` trả đúng corpus demo, gọi được bằng 1 MCP client thật (ghi tên client vào README).
+**P1 Gate:** auth 401 tối thiểu, `initialize/listTools/callTool` với `search_docs` trả đúng corpus demo, gọi được bằng 1 MCP client thật (ghi tên client vào README).
 
-### M3 — Hoàn thiện theo spec đầy đủ
+### P2 — Hoàn thiện theo spec đầy đủ
 
 Bổ sung deferred: `1.2` PDF/HTML/URL + SSRF guard, `1.3` OpenAI-compatible providers + identity filter, `1.4` retry/backoff/stale reclaim, `1.5` upload bytes/url/retry/limits/isolation, `1.6` tabs/polling/retry, `2.2` rollback/no-sources/history, `2.3` full UI states, seed đủ 8 docs (`4.1`), `4.2` Playwright 3 flow, `4.3` README đầy đủ + measured numbers + full gate.
 
