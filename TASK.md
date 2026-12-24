@@ -1,0 +1,214 @@
+# mcp-knowledge-base — TASK.md
+
+> **For agentic workers:** Read `AGENTS.md` (source of truth) and this file in order. One task = one deliverable + one Gate. Write the failing test first, implement, pass, run the Gate, then tick the task and record real evidence. Do not build Non-goals.
+
+**Goal:** Ship a public, deployed knowledge base that ingests docs into pgvector, answers chat questions with real citations, and exposes the same corpus over an authenticated MCP Streamable HTTP server.
+
+**Architecture:** Postgres-backed `jobs` table + in-process worker ingests `sources` into 1536-dim `chunks`; chat and MCP tools share the same workspace-scoped cosine retrieval; mock providers default for offline demo/tests, optional OpenAI-compatible providers via env.
+
+**Tech Stack:** TanStack Start/Router/Query, React 19, TypeScript strict, oRPC, Drizzle ORM + PostgreSQL 16 + pgvector, better-auth, shadcn/ui (Base UI), Tailwind CSS v4, `@modelcontextprotocol/sdk`, `react-markdown` + `remark-gfm`, Vitest + Testing Library + Playwright, Bun.
+
+**Spec:** `AGENTS.md` (archived copy: `docs/superpowers/specs/2026-12-24-mcp-knowledge-base-design.md`).
+
+**Global Constraints:** `bun`/`bunx` only · `pgvector/pgvector:pg16` required · no Redis, no LangChain/AI SDK/vector DB client · vector dimension fixed 1536 · upload ≤10 MB, URL response ≤2 MB, chunk ≤1200 chars with 200-char overlap, MCP `get_source` ≤40,000 chars, request body ≤256 KB · arrow functions only, explicit types, no `any` · context-mocked feature tests · no fabricated metrics · no `.env*` commits · `/healthz` returns `{ ok: true }`.
+
+**Review Focus (highest-risk inputs, each pinned to a task):**
+- Upload bytes lost or parsed inline → TASK-1.5: `createUpload` stores `fileBytes`, no inline parse; TASK-1.4: retry works without re-upload and clears `fileBytes` only on `ready`.
+- SSRF via URL source, redirects, IPv6-mapped addresses → TASK-1.2: unit tests reject localhost/private/link-local/CGNAT/`::ffff:127.0.0.1` and redirect to private IP with mocked DNS/fetch.
+- Cross-workspace vector leakage with identical text → TASK-1.3/1.5/3.2: retrieval SQL and MCP tools filter `workspaceId`, assert workspace B never sees workspace A chunks.
+- Fabricated or dangling citations → TASK-1.3/2.2: invalid `[n]` markers stripped, only retrieved chunks cited, no-sources path calls no provider.
+- Embedding identity mismatch after provider switch → TASK-1.3/4.3: retrieval filters by provider+model and README documents re-ingest requirement.
+
+## Summary
+
+| Phase | Theme | Tasks | Status |
+| --- | --- | --- | --- |
+| 0 | Foundation, pgvector, workspace, shell | 0.1–0.3 | 0/3 |
+| 1 | Sources, extraction, worker, providers, retrieval | 1.1–1.6 | 0/6 |
+| 2 | Cited chat | 2.1–2.3 | 0/3 |
+| 3 | API keys and MCP server | 3.1–3.3 | 0/3 |
+| 4 | Seed, e2e, deploy, README | 4.1–4.3 | 0/3 |
+
+Legend: `[ ]` todo, `[~]` in progress, `[x]` done (Gate passed + evidence recorded).
+
+---
+
+## Phase 0 — Foundation
+
+### [ ] TASK-0.1 — Project foundation, tooling, pgvector readiness, health check
+
+- **Depends:** none · **Spec:** AGENTS.md §5, §14
+- **Files:** Modify `package.json` (name `mcp-knowledge-base`, add `typecheck`: `tsc --noEmit`, `db:seed`: `bun src/db/seed.ts`, `test:e2e`: `playwright test`), `src/env.ts`, `.env.example`, `src/routes/index.tsx` (short pitch page). Create `.github/workflows/ci.yml` (service `pgvector/pgvector:pg16`), `src/routes/healthz.ts`, `src/lib/health/__test__/health.test.ts`, `playwright.config.ts` (add `@playwright/test` dev dep). Delete `src/features/todo/`, `src/routes/_authenicated/todos/index.tsx`, `src/orpc/router/todo.ts`, `src/orpc/router/__test__/todo.test.ts`, `src/db/schema/todo.ts`; clean todo exports; delete `drizzle/*` and regenerate clean baseline migration.
+- **Deliverable:** env schema for `EMBEDDING_*`, `CHAT_*`, `INGEST_*`, `URL_FETCH_TIMEOUT_MS`, `ALLOW_PRIVATE_URLS`, `SEED_DEMO_*`; `/healthz` → 200 `{ ok: true }` after `SELECT 1`; CI uses pgvector Postgres image; no demo todo.
+- **Steps:** [ ] failing health test → [ ] FAIL → [ ] implement + cleanup + CI → [ ] `bun run lint && bun run typecheck && bun run test && bun run build` PASS → [ ] commit `chore: foundation, pgvector CI and healthz`
+- **Gate:** 4 commands exit 0; `/healthz` ok against `pgvector/pgvector:pg16`.
+- **Evidence:** <!-- paste real outputs -->
+
+### [ ] TASK-0.2 — Workspace schema, pgvector extension, signup provisioning
+
+- **Depends:** 0.1 · **Spec:** AGENTS.md §6
+- **Files:** Create `src/db/schema/workspace.ts`, `src/lib/workspaces.ts`, `src/db/schema/__test__/workspace.test.ts`; modify `src/db/schema/index.ts`, `relations.ts`, `src/lib/auth/index.ts`; create migration `drizzle/0001_*.sql` containing `CREATE EXTENSION IF NOT EXISTS vector;` (verify permissions) and `workspaces`.
+- **Deliverable:** `workspaces(id, ownerUserId unique FK, name, createdAt)`; `getOrCreateWorkspace(userId)` called via better-auth signup hook (verify current hooks API) so every user has exactly one personal workspace; cross-workspace helpers resolve `workspaceId` from session.
+- **Steps:** [ ] failing integration test (signup creates workspace, helper idempotent, extension exists) → [ ] FAIL → [ ] implement + migration → [ ] PASS → [ ] commit `feat(db): workspace isolation and pgvector extension`
+- **Gate:** `SELECT extname FROM pg_extension WHERE extname='vector'` returns a row; signup hook tested.
+- **Evidence:** <!-- paste real outputs -->
+
+### [ ] TASK-0.3 — App shell and authenticated navigation
+
+- **Depends:** 0.2 · **Spec:** AGENTS.md §10
+- **Files:** Modify `src/routes/_authenicated/route.tsx` (nav shell: Sources, Chat, MCP Keys, user/logout), `src/routes/index.tsx` (landing pitch + sign in link). Create `src/features/shell/__test__/nav.test.tsx`.
+- **Deliverable:** responsive shell with active nav links, empty content outlet; no workspace switcher/team UI.
+- **Steps:** [ ] failing nav test → [ ] FAIL → [ ] implement → [ ] `bun run lint && bun run test && bun run typecheck` PASS → [ ] commit `feat(ui): app shell and navigation`
+- **Gate:** nav renders links correctly for signed-in user; context-mocked test passes.
+- **Evidence:** <!-- paste real outputs -->
+
+---
+
+## Phase 1 — Sources, extraction, workers, providers
+
+### [ ] TASK-1.1 — Sources, chunks, ingestion_jobs schema + vector index
+
+- **Depends:** 0.2 · **Spec:** AGENTS.md §6
+- **Files:** Create `src/db/schema/source.ts`, `chunk.ts`, `ingestion-job.ts`; modify `src/db/schema/index.ts`, `relations.ts`; generate migration.
+- **Deliverable:** `sources` (incl. `fileBytes bytea` null, `rawText`, `status`, `chunkCount`, `embeddingProvider/Model`, `error`), `chunks` (`embedding vector(1536)` NOT NULL, ordinal unique per source), `ingestion_jobs` (attempts, maxAttempts, runAt, lockedAt, lastError, partial unique index one active job/source); HNSW index `USING hnsw (embedding vector_cosine_ops)`; indexes per §6.
+- **Steps:** [ ] failing schema/index test → [ ] FAIL → [ ] implement + migration → [ ] `bun run db:generate && bun run db:migrate && bun run test` PASS → [ ] commit `feat(db): sources, chunks, vector index and ingestion jobs`
+- **Gate:** migration applies on `pgvector/pgvector:pg16`; vector column and HNSW index exist.
+- **Evidence:** <!-- paste real outputs -->
+
+### [ ] TASK-1.2 — Pure ingestion helpers: chunker, SSRF guard, extractors
+
+- **Depends:** 1.1 · **Spec:** AGENTS.md §5, §7
+- **Files:** Create `src/lib/ingest/chunk.ts`, `src/lib/http/guard.ts`, `src/lib/ingest/extract.ts`, `seed/fixtures/*.pdf|*.html|*.md` (small test fixtures), `src/lib/ingest/__test__/*.test.ts`, `src/lib/http/__test__/guard.test.ts`.
+- **Deliverable:** `chunkText(normalized: string): Chunk[]` (≤1200 chars, 200-char overlap, forward progress, <20 non-whitespace chars → error); `assertPublicUrl` / `fetchPublicUrl` (http/https only, no credentials, DNS A/AAAA block private/loopback/link-local/CGNAT/reserved incl. IPv4-mapped IPv6, max 5 redirects re-checked, 10s timeout, 2MB cap, `ALLOW_PRIVATE_URLS` dev bypass); `extractUpload(bytes, filename, mime)` for PDF selectable text (empty → `PDF has no extractable text`), MD, TXT; `extractHtmlToText` (strip script/style/noscript, title extraction). Allowed deps only: verified PDF parser + minimal HTML extractor.
+- **Steps:** [ ] failing unit tests (overlap, short text, oversized block; all blocked IP ranges + redirect; PDF fixture + scanned/no-text error; HTML stripping) → [ ] FAIL → [ ] implement → [ ] PASS → [ ] commit `feat(ingest): chunker, SSRF guard and extractors`
+- **Gate:** every blocked IP class asserted; no real network in tests (mock DNS/fetch).
+- **Evidence:** <!-- paste real outputs -->
+
+### [ ] TASK-1.3 — Providers, retrieval, citation parser (pure + mocked HTTP)
+
+- **Depends:** 1.1 · **Spec:** AGENTS.md §8
+- **Files:** Create `src/lib/ai/types.ts`, `mock-embeddings.ts`, `openai-embeddings.ts`, `mock-chat.ts`, `openai-chat.ts`, `retrieval.ts`, `citations.ts`, `src/lib/ai/__test__/*.test.ts`.
+- **Deliverable:** `EmbeddingProvider`/`ChatProvider` interfaces + factory returning configured identity; deterministic mock embeddings (1536-dim unit bag-of-words tokens+bigrams, FNV-1a); mock chat extractive answer `"Based on the sources: [1] ... [2] ..."` with valid markers; OpenAI-compatible clients with batch 64 embeddings, 1536 validation, retries on 429/5xx, chat 30s timeout; `retrieveChunks` SQL helper (workspace + ready + embedding identity + optional sourceId + topK + cosine `<=>` + similarity); `parseCitations` strips invalid markers and maps `[n]` to retrieved chunks with 240-char snippets.
+- **Steps:** [ ] failing tests (unit vectors/determinism, similarity ordering, provider HTTP mock success/errors/missing usage, citation marker sanitization) → [ ] FAIL → [ ] implement → [ ] PASS → [ ] commit `feat(ai): providers, retrieval and citations`
+- **Gate:** retrieval SQL excludes other workspaces and mismatched embedding identity (integration test with real pgvector).
+- **Evidence:** <!-- paste real outputs -->
+
+### [ ] TASK-1.4 — Ingestion pipeline and Postgres job worker
+
+- **Depends:** 1.3 · **Spec:** AGENTS.md §7
+- **Files:** Create `src/lib/ingest/pipeline.ts`, `worker.ts`, `src/lib/worker/plugin.ts` (wire Nitro/TanStack Start startup per current docs; export `startIngestionWorker`/`runIngestionOnce`), `src/lib/ingest/__test__/pipeline.test.ts`, `worker.test.ts`.
+- **Deliverable:** claim with `FOR UPDATE SKIP LOCKED`, stale reclaim (>2min), pipeline extract → chunk → embed in batches → transactional replace chunks + `status='ready'` + `fileBytes=null` + `chunkCount` + job `done`; failure retry up to `INGEST_MAX_ATTEMPTS` with `INGEST_RETRY_BASE_MS * 4^(attempts-1)`, `fileBytes` kept on failure; `ingestSourceSync(sourceId)` shared helper for seed; startup hook single instance in prod, disabled in tests unless called.
+- **Steps:** [ ] failing integration tests (paste/upload/URL happy paths, retry/backoff with failing embedder, stale reclaim, missing source no-op, bytes cleared only on ready) → [ ] FAIL → [ ] implement → [ ] PASS → [ ] commit `feat(ingest): pipeline and durable worker`
+- **Gate:** job claim concurrency-safe; retries do not require re-upload; `fileBytes` null after ready.
+- **Evidence:** <!-- paste real outputs -->
+
+### [ ] TASK-1.5 — Sources oRPC procedures
+
+- **Depends:** 1.4 · **Spec:** AGENTS.md §6, §10
+- **Files:** Create `src/orpc/router/source.ts`, `src/orpc/router/__test__/source.test.ts`; register router.
+- **Deliverable:** `source.list({page,limit,status?,kind?,q?})` (`ListResponse<T>`), `get({id})` (metadata, chunks preview, rawText preview 5000 chars), `createPaste`, `createUpload` (size ≤10MB/type `.pdf,.md,.txt`, store `fileBytes` + job, no inline parse), `createUrl` (validation + job), `retry({id})` (failed only; resets job), `delete({id})` (cascade); all workspace-scoped with 404 isolation.
+- **Steps:** [ ] failing integration tests (all create kinds, limits 413/422, retry, delete cascade, cross-workspace 404) → [ ] FAIL → [ ] implement → [ ] PASS → [ ] commit `feat(sources): procedures and upload bytes storage`
+- **Gate:** upload mutation never parses bytes inline; isolation tested.
+- **Evidence:** <!-- paste real outputs -->
+
+### [ ] TASK-1.6 — Sources UI (list, add modal tabs, detail, polling)
+
+- **Depends:** 1.5, 0.3 · **Spec:** AGENTS.md §10
+- **Files:** Create `src/routes/_authenicated/sources/index.tsx`, `sources/$sourceId.tsx`, `src/features/source/` (context/components/modals/`__test__/`).
+- **Deliverable:** table/cards with status + kind badges and URL filters (`page/status/kind/q`, 500ms debounce), Add source modal with Upload/Paste/URL tabs, 2s polling while any source pending/processing, failed error + Retry, detail page (metadata, chunks list, text preview), delete confirm.
+- **Steps:** [ ] failing component tests (filter/debounce, add modal tabs, table states, detail/retry) → [ ] FAIL → [ ] implement → [ ] `bun run lint && bun run test && bun run typecheck` PASS → [ ] commit `feat(ui): sources management`
+- **Gate:** context-mocked tests cover loading/empty/error/loaded + interactions.
+- **Evidence:** <!-- paste real outputs -->
+
+---
+
+## Phase 2 — Cited chat
+
+### [ ] TASK-2.1 — Conversations and messages schema
+
+- **Depends:** 0.2, 1.1 · **Spec:** AGENTS.md §6
+- **Files:** Create `src/db/schema/conversation.ts`, `message.ts`; modify `src/db/schema/index.ts`, `relations.ts`; generate migration.
+- **Deliverable:** `conversations`, `messages` (role enum, `citations` jsonb, `retrievedChunkIds` jsonb, provider/model, token counts), indexes per §6.
+- **Steps:** [ ] failing schema test → [ ] FAIL → [ ] implement + migration → [ ] PASS → [ ] commit `feat(db): conversations and messages`
+- **Gate:** migration applies; cascade delete conversation → messages verified.
+- **Evidence:** <!-- paste real outputs -->
+
+### [ ] TASK-2.2 — Chat oRPC procedures and non-streaming answer pipeline
+
+- **Depends:** 2.1, 1.3 · **Spec:** AGENTS.md §8
+- **Files:** Create `src/orpc/router/chat.ts`, `src/lib/ai/chat-service.ts`, `src/orpc/router/__test__/chat.test.ts`.
+- **Deliverable:** `conversation.list/create/delete`, `message.send({conversationId?, content})` → retrieves top 6 chunks (6000-char context cap), builds system prompt + last 6 messages, calls chat provider, parses/strips citations, persists user+assistant atomically, sets conversation title from first question (≤60 chars); no ready chunks → fixed message with empty citations and no provider call; provider/embedding failure → transaction rollback + error; workspace isolation 404.
+- **Steps:** [ ] failing integration tests (cited answer, invalid marker stripping, history limit, no-sources path, rollback on provider error, isolation) → [ ] FAIL → [ ] implement → [ ] PASS → [ ] commit `feat(chat): cited answer pipeline and procedures`
+- **Gate:** no partial messages persisted on failure; citations resolve to real chunks.
+- **Evidence:** <!-- paste real outputs -->
+
+### [ ] TASK-2.3 — Chat UI with citation cards
+
+- **Depends:** 2.2, 0.3 · **Spec:** AGENTS.md §10
+- **Files:** Create `src/routes/_authenicated/chat/index.tsx`, `chat/$conversationId.tsx`, `src/features/chat/` (context/components/`__test__/`); add `react-markdown` + `remark-gfm` (no raw HTML plugins).
+- **Deliverable:** conversation sidebar + New chat + delete, thread with safe Markdown rendering and citation chips/cards linking to `/sources/$sourceId`, textarea (Enter submits, Shift+Enter newline, disabled while sending), error toast keeping question in input, navigation on first send.
+- **Steps:** [ ] failing component tests (thread/citations, input, error/empty states) → [ ] FAIL → [ ] implement → [ ] PASS → [ ] commit `feat(ui): cited chat`
+- **Gate:** no `dangerouslySetInnerHTML`; raw HTML in Markdown is not rendered.
+- **Evidence:** <!-- paste real outputs -->
+
+---
+
+## Phase 3 — API keys and MCP server
+
+### [ ] TASK-3.1 — API keys schema, crypto, CRUD procedures
+
+- **Depends:** 0.2 · **Spec:** AGENTS.md §6, §10
+- **Files:** Create `src/db/schema/api-key.ts`, `src/lib/api-keys/keys.ts`, `src/orpc/router/key.ts`, `src/lib/api-keys/__test__/keys.test.ts`, `src/orpc/router/__test__/key.test.ts`; migrate.
+- **Deliverable:** `api_keys` (`mkb_` + 32 random bytes base64url, prefix 12, SHA-256 hash, `lastUsedAt`, `revokedAt`), `key.list/create/revoke` (≤20 active, plaintext returned once), `verifyMcpApiKey(key): workspaceId|null` updating `lastUsedAt`; workspace isolation.
+- **Steps:** [ ] failing unit + integration tests (hash/prefix, once-only plaintext, max 20, revoke, lastUsedAt) → [ ] FAIL → [ ] implement → [ ] PASS → [ ] commit `feat(keys): scoped MCP API keys`
+- **Gate:** revoked/invalid key returns 401-ready null; only hash+prefix stored.
+- **Evidence:** <!-- paste real outputs -->
+
+### [ ] TASK-3.2 — MCP Streamable HTTP server with 3 tools
+
+- **Depends:** 3.1, 1.3 · **Spec:** AGENTS.md §9
+- **Files:** Create `src/routes/mcp.ts` (server route per current TanStack Start docs), `src/lib/mcp/tools.ts`, `src/lib/mcp/auth.ts`, `src/lib/mcp/__test__/tools.test.ts`, `e2e` or integration tests for HTTP transport.
+- **Deliverable:** official `@modelcontextprotocol/sdk` Streamable HTTP at `/mcp` (stateless per request or documented session map), bearer key auth (401 `invalid_api_key` before transport), exactly 3 tools with Zod schemas returning JSON text content: `search_docs({query,topK?,sourceId?})`, `get_source({sourceId})` (40,000-char cap + `truncated`), `list_sources({})`; workspace isolation; `lastUsedAt` updates; request body ≤256 KB.
+- **Steps:** [ ] failing auth + tool tests (initialize/listTools/callTool, 401, isolation, truncation, error results) → [ ] FAIL → [ ] implement → [ ] PASS → [ ] commit `feat(mcp): Streamable HTTP tools and key auth`
+- **Gate:** real MCP client handshake verified manually and noted in README (name exact client tested).
+- **Evidence:** <!-- paste real outputs -->
+
+### [ ] TASK-3.3 — API keys UI + MCP config snippet
+
+- **Depends:** 3.1, 0.3 · **Spec:** AGENTS.md §10
+- **Files:** Create `src/routes/_authenicated/keys/index.tsx`, `src/features/key/` (context/components/modals/`__test__/`).
+- **Deliverable:** keys list (name, prefix, created, lastUsed, revoked), create modal → one-time key reveal modal with copy + MCP client config JSON using window origin and key, revoke confirm, copy-config button with `<api-key>` placeholder for existing keys.
+- **Steps:** [ ] failing component tests → [ ] FAIL → [ ] implement → [ ] PASS → [ ] commit `feat(ui): MCP keys and client config`
+- **Gate:** full key shown only once; config snippet uses `/mcp` + `Authorization: Bearer`.
+- **Evidence:** <!-- paste real outputs -->
+
+---
+
+## Phase 4 — Seed, e2e, deploy, README
+
+### [ ] TASK-4.1 — Seed demo workspace, 8 docs, key, cited conversation
+
+- **Depends:** 3.3, 2.3 · **Spec:** AGENTS.md §11
+- **Files:** Create `src/db/seed.ts`, `seed/docs/*.md` (8 fictional Acme Cloud handbook docs: Plans & Pricing, Refund Policy 30 days, SLA, API rate limits 120 req/min, Support hours, Data retention, Onboarding, Security/2FA), `src/db/__test__/seed.test.ts`.
+- **Deliverable:** idempotent seed using `ingestSourceSync` for all 8 docs with current provider config; prints generated demo MCP key once; one demo conversation "Refund window" with user + assistant answer containing citations mapped to the refund chunk (no external LLM call in seed).
+- **Steps:** [ ] failing idempotency/citation test → [ ] FAIL → [ ] implement → [ ] `bun run db:seed && bun run db:seed && bun run test` PASS → [ ] commit `feat(seed): handbook corpus and cited demo`
+- **Gate:** 8 sources ready with chunks >0 and 1536-dim vectors; seeded citations resolve to refund chunk; second seed no duplicates.
+- **Evidence:** <!-- paste real outputs -->
+
+### [ ] TASK-4.2 — Playwright e2e for the 3 critical flows
+
+- **Depends:** 4.1 · **Spec:** AGENTS.md §12, §13
+- **Files:** Create `e2e/ingest-chat.spec.ts`, `e2e/source-lifecycle.spec.ts`, `e2e/keys.spec.ts`; extend `playwright.config.ts`.
+- **Deliverable:** (1) login → paste source → becomes ready → chat asks → answer + citation visible; (2) source detail → chunks → delete source (and verify retrieval excludes it); (3) keys → create key shows MCP config snippet once → revoke. Runtime env uses mock providers, migration + seed per run.
+- **Steps:** [ ] write e2e specs → [ ] `bun run build && bun run test:e2e` (FAIL until fixed) → [ ] fix → [ ] PASS → [ ] commit `test(e2e): ingestion, cited chat and key management`
+- **Gate:** all 3 specs pass against production build.
+- **Evidence:** <!-- paste real outputs -->
+
+### [ ] TASK-4.3 — Deployment artifacts, README, LICENSE, final gate
+
+- **Depends:** 4.2 · **Spec:** AGENTS.md §14, §15
+- **Files:** Create `Dockerfile`, `README.md`, `LICENSE` (MIT); complete `.env.example`; set GitHub description/topics when remote exists.
+- **Deliverable:** Dockerfile for `.output/server/index.mjs`; Coolify notes requiring `pgvector/pgvector:pg16` Postgres resource, migrations on release, provider env choice before first seed, single-replica worker note; README with pitch, live URL, demo login (and which provider/model live runs), screenshots (chat with citations + sources), architecture diagram, MCP client config for Claude/Cursor/OpenCode, local setup with pgvector Docker image, env table, test commands, **measured numbers only**, design decisions/non-goals, provider-switching and SSRF/prompt-injection notes.
+- **Steps:** [ ] write docs/Coolify files → [ ] full gate `bun run lint && bun run typecheck && bun run test && bun run build && bun run test:e2e` → [ ] deploy + manual MCP client check → [ ] record measured numbers → [ ] commit `docs: README, Dockerfile, license and measured gate results`
+- **Gate:** full gate exit 0; live URL works; README states provider actually used live and MCP client tested.
+- **Evidence:** <!-- paste real outputs -->
