@@ -2,7 +2,9 @@ import { relations } from "drizzle-orm";
 
 import { account } from "./account";
 import { chunks } from "./chunk";
+import { conversations } from "./conversation";
 import { ingestionJobs } from "./ingestion-job";
+import { messages } from "./message";
 import { session } from "./session";
 import { sources } from "./source";
 import { user } from "./user";
@@ -25,6 +27,8 @@ export const workspaceRelations = relations(workspaces, ({ one, many }) => ({
   sources: many(sources),
   chunks: many(chunks),
   ingestionJobs: many(ingestionJobs),
+  conversations: many(conversations),
+  messages: many(messages),
 }));
 
 export const sessionRelations = relations(session, ({ one }) => ({
@@ -69,5 +73,27 @@ export const ingestionJobRelations = relations(ingestionJobs, ({ one }) => ({
   source: one(sources, {
     fields: [ingestionJobs.sourceId],
     references: [sources.id],
+  }),
+}));
+
+export const conversationsRelations = relations(
+  conversations,
+  ({ one, many }) => ({
+    workspace: one(workspaces, {
+      fields: [conversations.workspaceId],
+      references: [workspaces.id],
+    }),
+    messages: many(messages),
+  }),
+);
+
+export const messagesRelations = relations(messages, ({ one }) => ({
+  workspace: one(workspaces, {
+    fields: [messages.workspaceId],
+    references: [workspaces.id],
+  }),
+  conversation: one(conversations, {
+    fields: [messages.conversationId],
+    references: [conversations.id],
   }),
 }));

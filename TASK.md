@@ -61,7 +61,7 @@ Bổ sung deferred: `1.2` PDF/HTML/URL + SSRF guard, `1.3` OpenAI-compatible pro
 | ----- | ------------------------------------------------- | ------- | ------ |
 | 0     | Foundation, pgvector, workspace, shell            | 0.1–0.3 | 3/3    |
 | 1     | Sources, extraction, worker, providers, retrieval | 1.1–1.6 | 1/6    |
-| 2     | Cited chat                                        | 2.1–2.3 | 0/3    |
+| 2     | Cited chat                                        | 2.1–2.3 | 1/3    |
 | 3     | API keys and MCP server                           | 3.1–3.3 | 0/3    |
 | 4     | Seed, e2e, deploy, README                         | 4.1–4.3 | 0/3    |
 
@@ -244,14 +244,22 @@ Legend: `[ ]` todo, `[~]` in progress, `[x]` done (Gate passed + evidence record
 
 ## Phase 2 — Cited chat
 
-### [ ] TASK-2.1 — Conversations and messages schema
+### [x] TASK-2.1 — Conversations and messages schema
 
 - **Depends:** 0.2, 1.1 · **Spec:** AGENTS.md §6
 - **Files:** Create `src/db/schema/conversation.ts`, `message.ts`; modify `src/db/schema/index.ts`, `relations.ts`; generate migration.
 - **Deliverable:** `conversations`, `messages` (role enum, `citations` jsonb, `retrievedChunkIds` jsonb, provider/model, token counts), indexes per §6.
-- **Steps:** [ ] failing schema test → [ ] FAIL → [ ] implement + migration → [ ] PASS → [ ] commit `feat(db): conversations and messages`
+- **Steps:** [x] failing schema test → [x] FAIL → [x] implement + migration → [x] PASS → [x] commit `feat(db): conversations and messages`
 - **Gate:** migration applies; cascade delete conversation → messages verified.
-- **Evidence:** <!-- paste real outputs -->
+- **Evidence (2026-12-25, `feat/p0-foundation`):**
+  - TDD RED on real guarded Postgres: 11/11 tests failed (missing `conversations`/`messages`, enum, indexes before schema); final GREEN 11/11 schema tests.
+  - Actual schema: conversations UUID app default, workspace FK cascade, non-null title no default, timestamptz createdAt/updatedAt default now, index `(workspace_id, updated_at DESC NULLS LAST)`; messages `message_role` enum user/assistant, app UUID, cascade FKs to conversations and workspaces, content not null, `citations` jsonb default `'[]'::jsonb` typed MessageCitation[], `retrieved_chunk_ids` jsonb default `'[]'::jsonb` string[], nullable provider/model/input_tokens/output_tokens, timestamptz createdAt default now, index `(conversation_id, created_at)`. Relations/barrel export both modules.
+  - Forward migration `drizzle/0003_fresh_sumo.sql` generated; prior migrations `0000`–`0002` untouched. `bun run db:generate` re-run reports no drift.
+  - Real-Postgres tests verify column catalog/defaults/nullability/types, enum labels/rejection, UUIDs/timestamps, jsonb array defaults/round-trips/nullable metadata, FK rejection/cascade conversation→messages and workspace→both, exact index DDL.
+  - Mentor independent Gate on fresh `mcp_kb_21_test`: `bun run lint` exit 0; `bun run typecheck` exit 0; `bun run build` exit 0; `git diff --check` exit 0; `bun run test` exit 0, **45 files / 283 tests passed**. Migration applied 0000→0003 from scratch.
+  - Guarded `bun run db:migrate` applied 0003 only to dedicated project dev DB `mcp_kb`; SQL introspection confirmed both indexes and `'[]'::jsonb` defaults. No other DB touched.
+  - Independent review: SPEC solid, QUALITY solid, no required findings. Optional note: schema-local `MessageCitation` shape is structurally identical to AI `Citation`, kept local to avoid schema→AI cycle; optional leaf type extraction deferred.
+  - APIs verified against installed Drizzle ORM 0.45.4 jsonb/enum declarations and generated PostgreSQL SQL; no new deps/config/env changes.
 
 ### [ ] TASK-2.2 — Chat oRPC procedures and non-streaming answer pipeline
 
