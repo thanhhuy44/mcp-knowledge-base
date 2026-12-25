@@ -1,9 +1,9 @@
 import { ORPCError } from "@orpc/server";
-import { and, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 
 import { db } from "@/db";
-import { conversations } from "@/db/schema";
+import { conversations, messages } from "@/db/schema";
 import { sendMessage } from "@/lib/ai/chat-service";
 import { getOrCreateWorkspace } from "@/lib/workspaces";
 import { protectedProcedure } from "@/orpc/procedure";
@@ -24,6 +24,8 @@ const createConversationInputSchema = z
   .optional();
 
 const deleteConversationInputSchema = z.object({ id: z.uuid() });
+
+const getConversationInputSchema = z.object({ id: z.uuid() });
 
 const sendMessageInputSchema = z.object({
   conversationId: z.uuid().optional(),
@@ -59,6 +61,41 @@ export const createConversation = protectedProcedure
     }
 
     return conversation;
+  });
+
+export const getConversation = protectedProcedure
+  .input(getConversationInputSchema)
+  .handler(async ({ input, context }) => {
+    const workspace = await getOrCreateWorkspace(context.user.id);
+    const [conversation] = await db
+      .select(conversationColumns)
+      .from(conversations)
+      .where(
+        and(
+          eq(conversations.id, input.id),
+          eq(conversations.workspaceId, workspace.id),
+        ),
+      )
+      .limit(1);
+
+    if (!conversation) {
+      throw new ORPCError("NOT_FOUND", {
+        message: "Conversation not found",
+      });
+    }
+
+    const conversationMessages = await db
+      .select()
+      .from(messages)
+      .where(
+        and(
+          eq(messages.conversationId, conversation.id),
+          eq(messages.workspaceId, workspace.id),
+        ),
+      )
+      .orderBy(asc(messages.createdAt), asc(messages.id));
+
+    return { conversation, messages: conversationMessages };
   });
 
 export const deleteConversation = protectedProcedure
@@ -99,6 +136,7 @@ export const sendChatMessage = protectedProcedure
 export const conversationRouter = {
   list: listConversations,
   create: createConversation,
+  get: getConversation,
   delete: deleteConversation,
 };
 

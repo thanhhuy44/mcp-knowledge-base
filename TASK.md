@@ -279,14 +279,25 @@ Legend: `[ ]` todo, `[~]` in progress, `[x]` done (Gate passed + evidence record
   - Independent review: SPEC solid, QUALITY solid, no required findings. Optional low notes deferred: assistant createdAt fixed +1ms wall-clock helper for concurrent sends; buildContextBlock computed twice; conversation existence/first check outside transaction for concurrent sends (P2).
   - **Deferred to P2:** last-6 history window/tests, explicit provider/embedding error mapping and failure injection rollback tests, OpenAI chat client, concurrent-send hardening, UI/seed/MCP. TASK-2.2 not marked complete (`[~]`); no P2 requirement claimed.
 
-### [ ] TASK-2.3 — Chat UI with citation cards
+### [~] TASK-2.3 — Chat UI with citation cards (P0 thread/markdown/citations/composer done; P2 sidebar delete/deeper errors deferred)
 
 - **Depends:** 2.2, 0.3 · **Spec:** AGENTS.md §10
 - **Files:** Create `src/routes/_authenicated/chat/index.tsx`, `chat/$conversationId.tsx`, `src/features/chat/` (context/components/`__test__/`); add `react-markdown` + `remark-gfm` (no raw HTML plugins).
 - **Deliverable:** conversation sidebar + New chat + delete, thread with safe Markdown rendering and citation chips/cards linking to `/sources/$sourceId`, textarea (Enter submits, Shift+Enter newline, disabled while sending), error toast keeping question in input, navigation on first send.
-- **Steps:** [ ] failing component tests (thread/citations, input, error/empty states) → [ ] FAIL → [ ] implement → [ ] PASS → [ ] commit `feat(ui): cited chat`
+- **Steps (P0 slice complete; P2 pending):** [x] failing component/backend-read tests → [x] FAIL → [x] add conversation.get + chat UI/context/routes + safe Markdown deps → [x] PASS → [x] commit P0 slice `feat(ui): cited chat thread and composer`
+- **P2 remaining (not done):** conversation delete UI/confirm modal (backend delete already exists), deeper/degraded sidebar/thread error states, any polling; original full commit `feat(ui): cited chat` pending P2. TASK-2.3 remains `[~]`.
 - **Gate:** no `dangerouslySetInnerHTML`; raw HTML in Markdown is not rendered.
-- **Evidence:** <!-- paste real outputs -->
+- **Evidence (2026-12-25, `feat/p0-foundation`, P0 slice only):**
+  - Worker TDD RED: backend `conversation.get` tests 5 failed/9 passed before method; 8 chat feature test files failed missing modules. Final scoped GREEN backend **14/14**, chat feature **40/40**.
+  - Necessary P0 interface gap resolved: added protected workspace-scoped `conversation.get({id})` returning conversation metadata + messages ordered createdAt asc/id asc, missing/cross workspace NOT_FOUND, real auth+Postgres tests (own/empty/cross/missing/auth/validation); added router registration test updates no schema migration.
+  - Chat routes thin: `/chat` loader prefetch conversation.list; `/chat/$conversationId` loader prefetch list+get; route tree regenerated via `bun run generate-routes` and build restored Start footer (no manual edits). `ChatPage` wraps keyed `ChatContextProvider`; `ChatPageContent` renders responsive sidebar + main.
+  - Context owns conversation list/detail queries and `message.send` mutation; first send from `/chat` seeds detail cache with returned conversation+user+assistant messages, invalidates list, navigates replace to `/chat/$conversationId`; existing conversation appends returned pair and invalidates list; errors toast + inline composer alert retaining question and Retry. Components consume only `useChatContext`; no direct query/mutation calls.
+  - Sidebar shows New chat link, conversations loading/error retry/empty/link list with active `aria-current`. Thread handles welcome/loading/error retry/New chat/empty/loaded, user plain text, assistant safe Markdown (`react-markdown 10.1.0` + `remark-gfm 4.0.1`, `remarkPlugins={[remarkGfm]}`, `skipHtml`, no `rehype-raw`/`dangerouslySetInnerHTML`), citation cards (`[n]` marker, source title, snippet, link `/sources/$sourceId`, hidden when none). Composer labelled textarea max4000, Enter submits (IME guarded), Shift+Enter newline, blank/pending disabled, Sending... state, draft cleared only success, inline error + Retry.
+  - Dependency change only `react-markdown@10.1.0` + `remark-gfm@4.0.1` in package.json (lock additions only, zero removals). Context7 react-markdown docs verified 2026-12-25.
+  - Mentor independent Gate on fresh `mcp_kb_23_test`: `bun run lint` exit 0; `bun run typecheck` exit 0; `bun run build` exit 0; `git diff --check` exit 0; `bun run test` exit 0, **55 files / 347 tests passed** (173.25s serial). Parent `bunx @21st-dev/cli check` 9 changed UI files: 0 findings.
+  - Production browser smoke on fresh `mcp_kb_chat_ui_smoke`: registered + added source via UI + real worker ready; `/chat` welcome; Enter send navigated to `/chat/<id>` and displayed mock answer with `[1]` citation card (Refund Policy title/snippet); citation link opened `/sources/<id>`; Back + reload persisted cited thread; New chat works; Shift+Enter inserted newline without submitting; sidebar history active `aria-current`; 390×844 mobile no horizontal overflow; DB conversations=1/messages=2/cited assistant=1; zero page errors. Screenshots inspected `/tmp/opencode/mcp-kb-chat-{desktop,new,mobile}.png`.
+  - Independent review: SPEC solid, QUALITY solid, no required findings. Optional low notes deferred: cancel detail refetch before setQueryData to avoid stale overwrite during concurrent refetch; preserve cached data on background refetch error; citation fallback numbering duplicate guard if stored markers/citations mismatch.
+  - **Deferred to P2:** conversation delete UI/confirm, deeper degraded error states, other P2 requirements; TASK-2.3 not marked complete (`[~]`).
 
 ---
 

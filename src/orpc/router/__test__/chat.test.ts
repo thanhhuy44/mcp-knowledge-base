@@ -234,6 +234,10 @@ describe("chat authentication", () => {
         "UNAUTHORIZED",
       );
       await expectORPCError(
+        client.conversation.get({ id: conversationId }),
+        "UNAUTHORIZED",
+      );
+      await expectORPCError(
         client.message.send({ content: "Hello?" }),
         "UNAUTHORIZED",
       );
@@ -495,6 +499,200 @@ describe("conversation procedures", () => {
     expect(aliceConversations.map((conversation) => conversation.id)).toEqual([
       aliceConversation.id,
     ]);
+  });
+});
+
+describe("conversation.get", () => {
+  it("returns the workspace conversation with messages ordered by createdAt then id including citations and provider metadata", async () => {
+    const active = requireContext();
+    const alice = await signUp(active, "conversation-get@example.com");
+    const client = createClient(active, alice.headers);
+    const sourceText =
+      "Customers can request a refund within 30 days of purchase. Refunds are issued to the original payment method.";
+    const source = await createPaste(client, "Refund Policy", sourceText);
+    await expect(active.worker.runIngestionOnce()).resolves.toBe(true);
+    const [realChunk] = await active.db
+      .select()
+      .from(active.schema.chunks)
+      .where(eq(active.schema.chunks.sourceId, source.sourceId));
+    if (!realChunk) {
+      throw new Error("Expected one ingested chunk");
+    }
+
+    const first = await client.message.send({
+      content: "How long do customers have to request a refund?",
+    });
+    const second = await client.message.send({
+      conversationId: first.conversation.id,
+      content: "Which payment method receives the refund?",
+    });
+
+    const firstUserAt = new Date("2026-01-01T00:00:00.000Z");
+    const secondUserAt = new Date("2026-01-01T00:00:01.000Z");
+    const assistantAt = new Date("2026-01-01T00:00:02.000Z");
+    await active.db
+      .update(active.schema.messages)
+      .set({ createdAt: firstUserAt })
+      .where(eq(active.schema.messages.id, first.userMessage.id));
+    await active.db
+      .update(active.schema.messages)
+      .set({ createdAt: secondUserAt })
+      .where(eq(active.schema.messages.id, second.userMessage.id));
+    await active.db
+      .update(active.schema.messages)
+      .set({ createdAt: assistantAt })
+      .where(eq(active.schema.messages.id, first.assistantMessage.id));
+    await active.db
+      .update(active.schema.messages)
+      .set({ createdAt: assistantAt })
+      .where(eq(active.schema.messages.id, second.assistantMessage.id));
+
+    const [assistantFirst, assistantSecond] = [
+      first.assistantMessage.id,
+      second.assistantMessage.id,
+    ].sort((left, right) => (left < right ? -1 : 1));
+
+    const detail = await client.conversation.get({
+      id: first.conversation.id,
+    });
+
+    expect(Object.keys(detail).sort()).toEqual(["conversation", "messages"]);
+    expect(Object.keys(detail.conversation).sort()).toEqual(CONVERSATION_KEYS);
+    expect(detail.conversation).toMatchObject({
+      id: first.conversation.id,
+      title: second.conversation.title,
+    });
+    expect(detail.conversation.createdAt).toBeInstanceOf(Date);
+    expect(detail.conversation.updatedAt).toBeInstanceOf(Date);
+    expect(detail.conversation).toEqual(
+      await getConversationRow(active, first.conversation.id).then((row) => {
+        if (!row) {
+          throw new Error("Expected conversation row");
+        }
+        return {
+          id: row.id,
+          title: row.title,
+          createdAt: row.createdAt,
+          updatedAt: row.updatedAt,
+        };
+      }),
+    );
+
+    expect(detail.messages.map((message) => message.id)).toEqual([
+      first.userMessage.id,
+      second.userMessage.id,
+      assistantFirst,
+      assistantSecond,
+    ]);
+    expect(detail.messages).toEqual(
+      await getMessagesForConversation(active, first.conversation.id),
+    );
+
+    const userMessage = detail.messages[0];
+    expect(userMessage).toMatchObject({
+      conversationId: first.conversation.id,
+      role: "user",
+      content: "How long do customers have to request a refund?",
+      citations: [],
+      retrievedChunkIds: [],
+      provider: null,
+      model: null,
+      inputTokens: null,
+      outputTokens: null,
+    });
+
+    const assistantMessage = detail.messages.find(
+      (message) => message.id === first.assistantMessage.id,
+    );
+    expect(assistantMessage).toMatchObject({
+      role: "assistant",
+      content: `Based on the sources: [1] ${sourceText}`,
+      retrievedChunkIds: [realChunk.id],
+      provider: "mock",
+      model: "mock-extractive-v1",
+    });
+    expect(assistantMessage?.citations).toEqual([
+      {
+        chunkId: realChunk.id,
+        sourceId: source.sourceId,
+        sourceTitle: "Refund Policy",
+        sourceUrl: null,
+        snippet: realChunk.content.slice(0, 240),
+      },
+    ]);
+    expect(assistantMessage?.inputTokens).toEqual(expect.any(Number));
+    expect(assistantMessage?.outputTokens).toEqual(expect.any(Number));
+  });
+
+  it("returns an empty message list for a conversation without messages", async () => {
+    const active = requireContext();
+    const alice = await signUp(active, "conversation-get-empty@example.com");
+    const client = createClient(active, alice.headers);
+    const created = await client.conversation.create({ title: "Empty chat" });
+
+    const detail = await client.conversation.get({ id: created.id });
+
+    expect(detail.conversation).toEqual(created);
+    expect(detail.messages).toEqual([]);
+  });
+
+  it("returns NOT_FOUND for cross-workspace and missing conversations", async () => {
+    const active = requireContext();
+    const alice = await signUp(active, "conversation-get-alice@example.com");
+    const bob = await signUp(active, "conversation-get-bob@example.com");
+    const aliceClient = createClient(active, alice.headers);
+    const bobClient = createClient(active, bob.headers);
+
+    const aliceConversation = await aliceClient.conversation.create({
+      title: "Alice Private",
+    });
+    await aliceClient.message.send({
+      conversationId: aliceConversation.id,
+      content: "Alice private question?",
+    });
+
+    const cross = await expectORPCError(
+      bobClient.conversation.get({ id: aliceConversation.id }),
+      "NOT_FOUND",
+    );
+    expect(cross.message).toBe("Conversation not found");
+
+    const missing = await expectORPCError(
+      aliceClient.conversation.get({ id: crypto.randomUUID() }),
+      "NOT_FOUND",
+    );
+    expect(missing.message).toBe("Conversation not found");
+
+    const bobMissing = await expectORPCError(
+      bobClient.conversation.get({ id: crypto.randomUUID() }),
+      "NOT_FOUND",
+    );
+    expect(bobMissing.message).toBe("Conversation not found");
+
+    expect(
+      await getConversationRow(active, aliceConversation.id),
+    ).toBeDefined();
+    expect(
+      await getMessagesForConversation(active, aliceConversation.id),
+    ).toHaveLength(2);
+  });
+
+  it("rejects missing or invalid conversation ids", async () => {
+    const active = requireContext();
+    const alice = await signUp(
+      active,
+      "conversation-get-validation@example.com",
+    );
+    const client = createClient(active, alice.headers);
+    const rawGet = asRawProcedure(client.conversation.get);
+
+    await expectORPCError(
+      client.conversation.get({ id: "not-a-uuid" }),
+      "BAD_REQUEST",
+    );
+    await expectORPCError(rawGet({}), "BAD_REQUEST");
+    await expectORPCError(rawGet(undefined), "BAD_REQUEST");
+    await expectORPCError(rawGet({ id: null }), "BAD_REQUEST");
   });
 });
 

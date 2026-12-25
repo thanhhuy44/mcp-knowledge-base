@@ -16,6 +16,7 @@ import { Route as LoginRouteImport } from './routes/login'
 import { Route as RegisterRouteImport } from './routes/register'
 import { Route as ApiSplatRouteImport } from './routes/api.$'
 import { Route as AuthenicatedChatIndexRouteImport } from './routes/_authenicated/chat/index'
+import { Route as AuthenicatedChatConversationIdRouteImport } from './routes/_authenicated/chat/$conversationId'
 import { Route as AuthenicatedKeysIndexRouteImport } from './routes/_authenicated/keys/index'
 import { Route as AuthenicatedSourcesIndexRouteImport } from './routes/_authenicated/sources/index'
 import { Route as AuthenicatedSourcesSourceIdRouteImport } from './routes/_authenicated/sources/$sourceId'
@@ -56,6 +57,12 @@ const AuthenicatedChatIndexRoute = AuthenicatedChatIndexRouteImport.update({
   path: '/chat/',
   getParentRoute: () => AuthenicatedRouteRoute,
 } as any)
+const AuthenicatedChatConversationIdRoute =
+  AuthenicatedChatConversationIdRouteImport.update({
+    id: '/chat/$conversationId',
+    path: '/chat/$conversationId',
+    getParentRoute: () => AuthenicatedRouteRoute,
+  } as any)
 const AuthenicatedKeysIndexRoute = AuthenicatedKeysIndexRouteImport.update({
   id: '/keys/',
   path: '/keys/',
@@ -90,6 +97,7 @@ export interface FileRoutesByFullPath {
   '/login': typeof LoginRoute
   '/register': typeof RegisterRoute
   '/api/$': typeof ApiSplatRoute
+  '/chat/$conversationId': typeof AuthenicatedChatConversationIdRoute
   '/sources/$sourceId': typeof AuthenicatedSourcesSourceIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/rpc/$': typeof ApiRpcSplatRoute
@@ -103,6 +111,7 @@ export interface FileRoutesByTo {
   '/login': typeof LoginRoute
   '/register': typeof RegisterRoute
   '/api/$': typeof ApiSplatRoute
+  '/chat/$conversationId': typeof AuthenicatedChatConversationIdRoute
   '/sources/$sourceId': typeof AuthenicatedSourcesSourceIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/rpc/$': typeof ApiRpcSplatRoute
@@ -118,6 +127,7 @@ export interface FileRoutesById {
   '/login': typeof LoginRoute
   '/register': typeof RegisterRoute
   '/api/$': typeof ApiSplatRoute
+  '/_authenicated/chat/$conversationId': typeof AuthenicatedChatConversationIdRoute
   '/_authenicated/sources/$sourceId': typeof AuthenicatedSourcesSourceIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/rpc/$': typeof ApiRpcSplatRoute
@@ -133,6 +143,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/register'
     | '/api/$'
+    | '/chat/$conversationId'
     | '/sources/$sourceId'
     | '/api/auth/$'
     | '/api/rpc/$'
@@ -146,6 +157,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/register'
     | '/api/$'
+    | '/chat/$conversationId'
     | '/sources/$sourceId'
     | '/api/auth/$'
     | '/api/rpc/$'
@@ -160,6 +172,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/register'
     | '/api/$'
+    | '/_authenicated/chat/$conversationId'
     | '/_authenicated/sources/$sourceId'
     | '/api/auth/$'
     | '/api/rpc/$'
@@ -230,6 +243,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenicatedChatIndexRouteImport
       parentRoute: typeof AuthenicatedRouteRoute
     }
+    '/_authenicated/chat/$conversationId': {
+      id: '/_authenicated/chat/$conversationId'
+      path: '/chat/$conversationId'
+      fullPath: '/chat/$conversationId'
+      preLoaderRoute: typeof AuthenicatedChatConversationIdRouteImport
+      parentRoute: typeof AuthenicatedRouteRoute
+    }
     '/_authenicated/keys/': {
       id: '/_authenicated/keys/'
       path: '/keys'
@@ -269,6 +289,7 @@ declare module '@tanstack/react-router' {
 }
 
 interface AuthenicatedRouteRouteChildren {
+  AuthenicatedChatConversationIdRoute: typeof AuthenicatedChatConversationIdRoute
   AuthenicatedSourcesSourceIdRoute: typeof AuthenicatedSourcesSourceIdRoute
   AuthenicatedChatIndexRoute: typeof AuthenicatedChatIndexRoute
   AuthenicatedKeysIndexRoute: typeof AuthenicatedKeysIndexRoute
@@ -276,6 +297,7 @@ interface AuthenicatedRouteRouteChildren {
 }
 
 const AuthenicatedRouteRouteChildren: AuthenicatedRouteRouteChildren = {
+  AuthenicatedChatConversationIdRoute: AuthenicatedChatConversationIdRoute,
   AuthenicatedSourcesSourceIdRoute: AuthenicatedSourcesSourceIdRoute,
   AuthenicatedChatIndexRoute: AuthenicatedChatIndexRoute,
   AuthenicatedKeysIndexRoute: AuthenicatedKeysIndexRoute,
