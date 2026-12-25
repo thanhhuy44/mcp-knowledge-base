@@ -1,5 +1,3 @@
-import { todoRouter } from "./todo";
+const router = {};
 
-export default {
-  todo: todoRouter,
-};
+export default router;

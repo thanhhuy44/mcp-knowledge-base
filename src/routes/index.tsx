@@ -1,14 +1,24 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 
-export const Route = createFileRoute("/")({ component: Home });
+import { buttonVariants } from "@/components/ui/button";
 
-function Home() {
+export const LandingPage = (): React.ReactNode => {
   return (
-    <div className="p-8">
-      <h1 className="text-4xl font-bold">Welcome to TanStack Start</h1>
-      <p className="mt-4 text-lg">
-        Edit <code>src/routes/index.tsx</code> to get started.
+    <main className="mx-auto flex min-h-screen max-w-3xl flex-col justify-center gap-6 px-6 py-16">
+      <h1 className="text-4xl font-bold tracking-tight sm:text-5xl">
+        MCP Knowledge Base
+      </h1>
+      <p className="max-w-2xl text-lg leading-8 text-muted-foreground">
+        Turn workspace documents into cited chat answers and an authenticated
+        MCP server for external AI agents.
       </p>
-    </div>
+      <div>
+        <Link to="/login" className={buttonVariants({ size: "lg" })}>
+          Sign in
+        </Link>
+      </div>
+    </main>
   );
-}
+};
+
+export const Route = createFileRoute("/")({ component: LandingPage });

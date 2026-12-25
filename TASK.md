@@ -13,6 +13,7 @@
 **Global Constraints:** `bun`/`bunx` only · `pgvector/pgvector:pg16` required · no Redis, no LangChain/AI SDK/vector DB client · vector dimension fixed 1536 · upload ≤10 MB, URL response ≤2 MB, chunk ≤1200 chars with 200-char overlap, MCP `get_source` ≤40,000 chars, request body ≤256 KB · arrow functions only, explicit types, no `any` · context-mocked feature tests · no fabricated metrics · no `.env*` commits · `/healthz` returns `{ ok: true }`.
 
 **Review Focus (highest-risk inputs, each pinned to a task):**
+
 - Upload bytes lost or parsed inline → TASK-1.5: `createUpload` stores `fileBytes`, no inline parse; TASK-1.4: retry works without re-upload and clears `fileBytes` only on `ready`.
 - SSRF via URL source, redirects, IPv6-mapped addresses → TASK-1.2: unit tests reject localhost/private/link-local/CGNAT/`::ffff:127.0.0.1` and redirect to private IP with mocked DNS/fetch.
 - Cross-workspace vector leakage with identical text → TASK-1.3/1.5/3.2: retrieval SQL and MCP tools filter `workspaceId`, assert workspace B never sees workspace A chunks.
@@ -56,13 +57,13 @@ Bổ sung deferred: `1.2` PDF/HTML/URL + SSRF guard, `1.3` OpenAI-compatible pro
 
 ## Summary
 
-| Phase | Theme | Tasks | Status |
-| --- | --- | --- | --- |
-| 0 | Foundation, pgvector, workspace, shell | 0.1–0.3 | 0/3 |
-| 1 | Sources, extraction, worker, providers, retrieval | 1.1–1.6 | 0/6 |
-| 2 | Cited chat | 2.1–2.3 | 0/3 |
-| 3 | API keys and MCP server | 3.1–3.3 | 0/3 |
-| 4 | Seed, e2e, deploy, README | 4.1–4.3 | 0/3 |
+| Phase | Theme                                             | Tasks   | Status |
+| ----- | ------------------------------------------------- | ------- | ------ |
+| 0     | Foundation, pgvector, workspace, shell            | 0.1–0.3 | 1/3    |
+| 1     | Sources, extraction, worker, providers, retrieval | 1.1–1.6 | 0/6    |
+| 2     | Cited chat                                        | 2.1–2.3 | 0/3    |
+| 3     | API keys and MCP server                           | 3.1–3.3 | 0/3    |
+| 4     | Seed, e2e, deploy, README                         | 4.1–4.3 | 0/3    |
 
 Legend: `[ ]` todo, `[~]` in progress, `[x]` done (Gate passed + evidence recorded).
 
@@ -70,14 +71,24 @@ Legend: `[ ]` todo, `[~]` in progress, `[x]` done (Gate passed + evidence record
 
 ## Phase 0 — Foundation
 
-### [ ] TASK-0.1 — Project foundation, tooling, pgvector readiness, health check
+### [x] TASK-0.1 — Project foundation, tooling, pgvector readiness, health check
 
 - **Depends:** none · **Spec:** AGENTS.md §5, §14
 - **Files:** Modify `package.json` (name `mcp-knowledge-base`, add `typecheck`: `tsc --noEmit`, `db:seed`: `bun src/db/seed.ts`, `test:e2e`: `playwright test`), `src/env.ts`, `.env.example`, `src/routes/index.tsx` (short pitch page). Create `.github/workflows/ci.yml` (service `pgvector/pgvector:pg16`), `src/routes/healthz.ts`, `src/lib/health/__test__/health.test.ts`, `playwright.config.ts` (add `@playwright/test` dev dep). Delete `src/features/todo/`, `src/routes/_authenicated/todos/index.tsx`, `src/orpc/router/todo.ts`, `src/orpc/router/__test__/todo.test.ts`, `src/db/schema/todo.ts`; clean todo exports; delete `drizzle/*` and regenerate clean baseline migration.
 - **Deliverable:** env schema for `EMBEDDING_*`, `CHAT_*`, `INGEST_*`, `URL_FETCH_TIMEOUT_MS`, `ALLOW_PRIVATE_URLS`, `SEED_DEMO_*`; `/healthz` → 200 `{ ok: true }` after `SELECT 1`; CI uses pgvector Postgres image; no demo todo.
-- **Steps:** [ ] failing health test → [ ] FAIL → [ ] implement + cleanup + CI → [ ] `bun run lint && bun run typecheck && bun run test && bun run build` PASS → [ ] commit `chore: foundation, pgvector CI and healthz`
+- **Steps:** [x] failing health test → [x] FAIL → [x] implement + cleanup + CI → [x] `bun run lint && bun run typecheck && bun run test && bun run build` PASS → [x] commit `chore: foundation, pgvector CI and healthz`
 - **Gate:** 4 commands exit 0; `/healthz` ok against `pgvector/pgvector:pg16`.
-- **Evidence:** <!-- paste real outputs -->
+- **Evidence (2026-12-25, `feat/p0-foundation`):**
+  - Baseline `bun install --frozen-lockfile`: exit 0; `bun run test`: 8 files / 26 tests passed.
+  - Worker TDD: health test first failed with missing helper import, then 2/2 passed; env tests first failed 21/21, then 21/21 passed; landing tests first failed 2/2, then 2/2 passed. Native-button coverage retained with a generic Select interaction.
+  - Mentor independent Gate: `bun run lint` exit 0; `bun run typecheck` exit 0; `bun run test` exit 0, 7 files / 40 tests passed; `bun run build` exit 0 (Vite client + SSR + Nitro node-server output).
+  - Frozen install rechecked after adding only Playwright: `Checked 694 installs across 812 packages (no changes)`. `git diff --check`: exit 0.
+  - Dedicated local container `mcp-kb-p0-pg`, image `pgvector/pgvector:pg16`; SQL confirmed PostgreSQL 16.16 and available vector extension 1.0.0. No existing database/container was modified; extension installation remains TASK-0.2.
+  - Production build started with explicit local env file and port: `HOST=127.0.0.1 PORT=4301 bun run --env-file=.env.local start`. Actual HTTP `GET /healthz` → `200 {"ok":true}` against that database. A separate server configured with an unavailable database returned `500 {"ok":false}`, with no error details in the response.
+  - Chromium screenshots inspected at 1440×900 and 390×844: minimal pitch and sign-in link visible, no clipped content. Saved locally under `/tmp/opencode/mcp-kb-foundation-{desktop,mobile}.png`; not committed as product screenshots.
+  - Independent DeepSeek review: SPEC solid, QUALITY solid; no required changes. Accepted deviation: remove the childless `_authenicated/route.tsx`, which conflicted with `/` in the installed route generator after todo removal. TASK-0.3 must recreate the authenticated layout with real children. Post-build generated route tree retains TanStack Start's registration footer.
+  - Supplemental `bun run check` is **not green**: pre-existing formatting in `AGENTS.md`, `opencode.jsonc`, `TASK.md`, generated `src/routeTree.gen.ts`, plus regenerated Drizzle metadata/local ignored SDD brief. Baseline formatting failures confirmed from `git show HEAD:<path>`; unrelated instruction/config files were not reformatted. This command is not TASK-0.1's four-command Gate.
+  - API references verified against installed package types and official docs, accessed 2026-12-25: [T3 Env](https://env.t3.gg/docs/core), [TanStack server routes](https://tanstack.com/start/latest/docs/framework/react/guide/server-routes), [Playwright configuration](https://playwright.dev/docs/test-configuration), [pgvector Docker](https://github.com/pgvector/pgvector#docker). Minimal hero structure reference: [Cronitor](https://cronitor.io/); existing project tokens retained.
 
 ### [ ] TASK-0.2 — Workspace schema, pgvector extension, signup provisioning
 
