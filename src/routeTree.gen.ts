@@ -18,6 +18,7 @@ import { Route as ApiSplatRouteImport } from './routes/api.$'
 import { Route as AuthenicatedChatIndexRouteImport } from './routes/_authenicated/chat/index'
 import { Route as AuthenicatedKeysIndexRouteImport } from './routes/_authenicated/keys/index'
 import { Route as AuthenicatedSourcesIndexRouteImport } from './routes/_authenicated/sources/index'
+import { Route as AuthenicatedSourcesSourceIdRouteImport } from './routes/_authenicated/sources/$sourceId'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as ApiRpcSplatRouteImport } from './routes/api.rpc.$'
 
@@ -66,6 +67,12 @@ const AuthenicatedSourcesIndexRoute =
     path: '/sources/',
     getParentRoute: () => AuthenicatedRouteRoute,
   } as any)
+const AuthenicatedSourcesSourceIdRoute =
+  AuthenicatedSourcesSourceIdRouteImport.update({
+    id: '/sources/$sourceId',
+    path: '/sources/$sourceId',
+    getParentRoute: () => AuthenicatedRouteRoute,
+  } as any)
 const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
   id: '/api/auth/$',
   path: '/api/auth/$',
@@ -83,6 +90,7 @@ export interface FileRoutesByFullPath {
   '/login': typeof LoginRoute
   '/register': typeof RegisterRoute
   '/api/$': typeof ApiSplatRoute
+  '/sources/$sourceId': typeof AuthenicatedSourcesSourceIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/rpc/$': typeof ApiRpcSplatRoute
   '/chat/': typeof AuthenicatedChatIndexRoute
@@ -95,6 +103,7 @@ export interface FileRoutesByTo {
   '/login': typeof LoginRoute
   '/register': typeof RegisterRoute
   '/api/$': typeof ApiSplatRoute
+  '/sources/$sourceId': typeof AuthenicatedSourcesSourceIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/rpc/$': typeof ApiRpcSplatRoute
   '/chat': typeof AuthenicatedChatIndexRoute
@@ -109,6 +118,7 @@ export interface FileRoutesById {
   '/login': typeof LoginRoute
   '/register': typeof RegisterRoute
   '/api/$': typeof ApiSplatRoute
+  '/_authenicated/sources/$sourceId': typeof AuthenicatedSourcesSourceIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/rpc/$': typeof ApiRpcSplatRoute
   '/_authenicated/chat/': typeof AuthenicatedChatIndexRoute
@@ -123,6 +133,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/register'
     | '/api/$'
+    | '/sources/$sourceId'
     | '/api/auth/$'
     | '/api/rpc/$'
     | '/chat/'
@@ -135,6 +146,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/register'
     | '/api/$'
+    | '/sources/$sourceId'
     | '/api/auth/$'
     | '/api/rpc/$'
     | '/chat'
@@ -148,6 +160,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/register'
     | '/api/$'
+    | '/_authenicated/sources/$sourceId'
     | '/api/auth/$'
     | '/api/rpc/$'
     | '/_authenicated/chat/'
@@ -231,6 +244,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenicatedSourcesIndexRouteImport
       parentRoute: typeof AuthenicatedRouteRoute
     }
+    '/_authenicated/sources/$sourceId': {
+      id: '/_authenicated/sources/$sourceId'
+      path: '/sources/$sourceId'
+      fullPath: '/sources/$sourceId'
+      preLoaderRoute: typeof AuthenicatedSourcesSourceIdRouteImport
+      parentRoute: typeof AuthenicatedRouteRoute
+    }
     '/api/auth/$': {
       id: '/api/auth/$'
       path: '/api/auth/$'
@@ -249,12 +269,14 @@ declare module '@tanstack/react-router' {
 }
 
 interface AuthenicatedRouteRouteChildren {
+  AuthenicatedSourcesSourceIdRoute: typeof AuthenicatedSourcesSourceIdRoute
   AuthenicatedChatIndexRoute: typeof AuthenicatedChatIndexRoute
   AuthenicatedKeysIndexRoute: typeof AuthenicatedKeysIndexRoute
   AuthenicatedSourcesIndexRoute: typeof AuthenicatedSourcesIndexRoute
 }
 
 const AuthenicatedRouteRouteChildren: AuthenicatedRouteRouteChildren = {
+  AuthenicatedSourcesSourceIdRoute: AuthenicatedSourcesSourceIdRoute,
   AuthenicatedChatIndexRoute: AuthenicatedChatIndexRoute,
   AuthenicatedKeysIndexRoute: AuthenicatedKeysIndexRoute,
   AuthenicatedSourcesIndexRoute: AuthenicatedSourcesIndexRoute,
