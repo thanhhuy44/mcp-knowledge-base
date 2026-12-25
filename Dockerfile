@@ -1,5 +1,7 @@
 FROM oven/bun:1.4.5-slim
 
+RUN apt-get update && apt-get install -y --no-install-recommends curl && rm -rf /var/lib/apt/lists/*
+
 WORKDIR /app
 
 COPY package.json bun.lock ./
