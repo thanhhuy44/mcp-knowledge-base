@@ -1,5 +1,10 @@
 import viteReact from "@vitejs/plugin-react";
+import { config } from "dotenv";
 import { defineConfig } from "vitest/config";
+
+// Integration tests read TEST_DATABASE_URL from local env; existing environment
+// variables (such as CI values) take precedence because dotenv does not override.
+config({ path: [".env.local", ".env"], quiet: true });
 
 export default defineConfig({
   resolve: { tsconfigPaths: true },

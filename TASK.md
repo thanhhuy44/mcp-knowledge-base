@@ -59,7 +59,7 @@ Bổ sung deferred: `1.2` PDF/HTML/URL + SSRF guard, `1.3` OpenAI-compatible pro
 
 | Phase | Theme                                             | Tasks   | Status |
 | ----- | ------------------------------------------------- | ------- | ------ |
-| 0     | Foundation, pgvector, workspace, shell            | 0.1–0.3 | 1/3    |
+| 0     | Foundation, pgvector, workspace, shell            | 0.1–0.3 | 2/3    |
 | 1     | Sources, extraction, worker, providers, retrieval | 1.1–1.6 | 0/6    |
 | 2     | Cited chat                                        | 2.1–2.3 | 0/3    |
 | 3     | API keys and MCP server                           | 3.1–3.3 | 0/3    |
@@ -90,14 +90,23 @@ Legend: `[ ]` todo, `[~]` in progress, `[x]` done (Gate passed + evidence record
   - Supplemental `bun run check` is **not green**: pre-existing formatting in `AGENTS.md`, `opencode.jsonc`, `TASK.md`, generated `src/routeTree.gen.ts`, plus regenerated Drizzle metadata/local ignored SDD brief. Baseline formatting failures confirmed from `git show HEAD:<path>`; unrelated instruction/config files were not reformatted. This command is not TASK-0.1's four-command Gate.
   - API references verified against installed package types and official docs, accessed 2026-12-25: [T3 Env](https://env.t3.gg/docs/core), [TanStack server routes](https://tanstack.com/start/latest/docs/framework/react/guide/server-routes), [Playwright configuration](https://playwright.dev/docs/test-configuration), [pgvector Docker](https://github.com/pgvector/pgvector#docker). Minimal hero structure reference: [Cronitor](https://cronitor.io/); existing project tokens retained.
 
-### [ ] TASK-0.2 — Workspace schema, pgvector extension, signup provisioning
+### [x] TASK-0.2 — Workspace schema, pgvector extension, signup provisioning
 
 - **Depends:** 0.1 · **Spec:** AGENTS.md §6
 - **Files:** Create `src/db/schema/workspace.ts`, `src/lib/workspaces.ts`, `src/db/schema/__test__/workspace.test.ts`; modify `src/db/schema/index.ts`, `relations.ts`, `src/lib/auth/index.ts`; create migration `drizzle/0001_*.sql` containing `CREATE EXTENSION IF NOT EXISTS vector;` (verify permissions) and `workspaces`.
 - **Deliverable:** `workspaces(id, ownerUserId unique FK, name, createdAt)`; `getOrCreateWorkspace(userId)` called via better-auth signup hook (verify current hooks API) so every user has exactly one personal workspace; cross-workspace helpers resolve `workspaceId` from session.
-- **Steps:** [ ] failing integration test (signup creates workspace, helper idempotent, extension exists) → [ ] FAIL → [ ] implement + migration → [ ] PASS → [ ] commit `feat(db): workspace isolation and pgvector extension`
+- **Steps:** [x] failing integration test (signup creates workspace, helper idempotent, extension exists) → [x] FAIL → [x] implement + migration → [x] PASS → [x] commit `feat(db): workspace isolation and pgvector extension`
 - **Gate:** `SELECT extname FROM pg_extension WHERE extname='vector'` returns a row; signup hook tested.
-- **Evidence:** <!-- paste real outputs -->
+- **Evidence (2026-12-25, `feat/p0-foundation`):**
+  - Workspace schema: application `crypto.randomUUID()` id, unique owner FK with cascade, `Personal` default, `timestamptz`; inferred workspace/session types and DB-only race-safe helper. Better Auth's real user-create after hook awaits provisioning.
+  - Worker TDD: guard/helper import failures observed first; behavioral signup RED after schema/service implementation was `expected [] to have a length of 1` (1 failed / 6 passed), then real signup integration GREEN 7/7 after hook wiring. Eight concurrent get-or-create calls resolve one workspace; two users resolve distinct workspaces; null session performs no write.
+  - Review found failure-path test-harness cleanup gaps. Added regression tests first (5 failures), then fixed env restoration, best-effort pool/lock cleanup preserving original setup errors, exception-safe test teardown, and exact requested/connected test-DB name matching. Harness-unit mocks are isolated; signup/schema tests still use real Postgres.
+  - Mentor post-fix verification: `bun run lint` exit 0; `bun run typecheck` exit 0; full `bun run test` against a newly created dedicated `mcp_kb_gate_test` DB exit 0, **10 files / 59 tests passed**; `bun run build` exit 0; `git diff --check` exit 0.
+  - Inspected `0001_aromatic_raider.sql`: `CREATE EXTENSION IF NOT EXISTS vector;` first, then workspace DDL/FK only; `0000` SQL unchanged. Guarded `bun run db:migrate` applied successfully to the project-created development DB only.
+  - Actual SQL returned `vector | 1.0.0`; workspace introspection confirmed uuid ids, timezone-aware timestamp, owner UNIQUE and cascade FK. Fresh gate DB migration hash matches the final SQL file bytes. The earlier local development application predates a newline-only SQL formatting change; schema is identical, no published/baseline migration was rewritten.
+  - Independent review and scoped re-review: SPEC solid, QUALITY solid; both cleanup findings addressed, no required changes left.
+  - Existing `dotenv` now loads local test env quietly without overriding CI variables. Destructive resets require an explicit PostgreSQL `TEST_DATABASE_URL`, `_test` suffix, and matching actual database; no fallback or silently skipped integration suite.
+  - API sources accessed 2026-12-25: [Better Auth database hooks](https://github.com/better-auth/better-auth/blob/v1.7.15/docs/content/docs/concepts/database.mdx) (closest documented 1.7.15; installed 1.7.16 types/source and actual signup cross-checked), [Drizzle conflict handling](https://orm.drizzle.team/docs/insert#on-conflict-do-nothing), [Postgres timestamp types](https://orm.drizzle.team/docs/column-types/pg#timestamp), [Drizzle migrations](https://orm.drizzle.team/docs/migrations).
 
 ### [ ] TASK-0.3 — App shell and authenticated navigation
 
