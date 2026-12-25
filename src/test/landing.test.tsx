@@ -6,6 +6,10 @@ import { describe, expect, it, vi } from "vitest";
 
 import { LandingPage } from "@/routes/index";
 
+vi.mock("@/features/shell/route-guards", () => ({
+  redirectSignedInUser: vi.fn(),
+}));
+
 vi.mock("@tanstack/react-router", async (importOriginal) => {
   const actual = await importOriginal<typeof TanstackRouter>();
   return {

@@ -59,7 +59,7 @@ Bổ sung deferred: `1.2` PDF/HTML/URL + SSRF guard, `1.3` OpenAI-compatible pro
 
 | Phase | Theme                                             | Tasks   | Status |
 | ----- | ------------------------------------------------- | ------- | ------ |
-| 0     | Foundation, pgvector, workspace, shell            | 0.1–0.3 | 2/3    |
+| 0     | Foundation, pgvector, workspace, shell            | 0.1–0.3 | 3/3    |
 | 1     | Sources, extraction, worker, providers, retrieval | 1.1–1.6 | 0/6    |
 | 2     | Cited chat                                        | 2.1–2.3 | 0/3    |
 | 3     | API keys and MCP server                           | 3.1–3.3 | 0/3    |
@@ -108,14 +108,24 @@ Legend: `[ ]` todo, `[~]` in progress, `[x]` done (Gate passed + evidence record
   - Existing `dotenv` now loads local test env quietly without overriding CI variables. Destructive resets require an explicit PostgreSQL `TEST_DATABASE_URL`, `_test` suffix, and matching actual database; no fallback or silently skipped integration suite.
   - API sources accessed 2026-12-25: [Better Auth database hooks](https://github.com/better-auth/better-auth/blob/v1.7.15/docs/content/docs/concepts/database.mdx) (closest documented 1.7.15; installed 1.7.16 types/source and actual signup cross-checked), [Drizzle conflict handling](https://orm.drizzle.team/docs/insert#on-conflict-do-nothing), [Postgres timestamp types](https://orm.drizzle.team/docs/column-types/pg#timestamp), [Drizzle migrations](https://orm.drizzle.team/docs/migrations).
 
-### [ ] TASK-0.3 — App shell and authenticated navigation
+### [x] TASK-0.3 — App shell and authenticated navigation
 
 - **Depends:** 0.2 · **Spec:** AGENTS.md §10
 - **Files:** Modify `src/routes/_authenicated/route.tsx` (nav shell: Sources, Chat, MCP Keys, user/logout), `src/routes/index.tsx` (landing pitch + sign in link). Create `src/features/shell/__test__/nav.test.tsx`.
 - **Deliverable:** responsive shell with active nav links, empty content outlet; no workspace switcher/team UI.
-- **Steps:** [ ] failing nav test → [ ] FAIL → [ ] implement → [ ] `bun run lint && bun run test && bun run typecheck` PASS → [ ] commit `feat(ui): app shell and navigation`
+- **Steps:** [x] failing nav test → [x] FAIL → [x] implement → [x] `bun run lint && bun run test && bun run typecheck` PASS → [x] commit `feat(ui): app shell and navigation`
 - **Gate:** nav renders links correctly for signed-in user; context-mocked test passes.
-- **Evidence:** <!-- paste real outputs -->
+- **Evidence (2026-12-25, `feat/p0-foundation`):**
+  - Worker observed nav RED (missing component) and six shell test files RED before implementation. Added mirrored context-mocked nav/frame/placeholder/index tests, context logout tests and guard tests; shell suite GREEN 6 files / 31 tests.
+  - Mentor post-review independent Gate: `bun run lint` exit 0; `bun run test` exit 0, **16 files / 90 tests passed** (includes real-Postgres workspace suite); `bun run typecheck` exit 0. Additional `bun run build` exit 0; `git diff --check` exit 0.
+  - Restored `_authenicated` layout with real `/sources`, `/chat`, `/keys` placeholder children before generation, avoiding the childless-layout conflict. They contain only truthful purpose/not-available-yet copy, no feature CRUD or fake metrics. Public `/` keeps its anonymous pitch and redirects signed-in users to `/sources`, so existing auth forms work unchanged.
+  - Shell context owns URL-derived active navigation, the local mobile disclosure and logout pending/error state. Actual auth-client signOut checks rejected and resolved-error responses; cache clears only on success, followed by replace navigation to `/login`. BeforeLoad returns only the displayed user fields after server session verification.
+  - Production Chromium smoke via temporary `/tmp/opencode/mcp-kb-shell-smoke.mjs`: anonymous direct requests to all three protected routes redirect with no fixture identity in public HTML; actual registration → Sources; all three nav links/active states; mobile menu, Tab/Enter navigation and auto-close; logout → login; SPA history Back and direct protected re-entry → login; actual login and authenticated `/` → Sources; zero page errors. No cookies or generated passwords saved. Only fictional local smoke accounts created.
+  - Desktop 1440×900 and phone 390×844 screenshots inspected (menu open/closed); horizontal overflow assertions passed. Screenshots stay under `/tmp/opencode/mcp-kb-shell-*.png`, not product/README screenshots. Native browser BFCache restoration is **not** covered by Playwright; only SPA history Back was verified.
+  - Independent review: SPEC solid, QUALITY solid. Corrected mandatory handler declaration order and received clean scoped re-review. Post-build generated route tree retains Start's `Register` footer; no hand edits.
+  - Mentor `bunx @21st-dev/cli check ... --json`: 11 changed UI files, 0 errors/warnings/suggestions; post-style context recheck 0 findings. Worker initially used npx from a skill example, contrary to Bun-only policy; recorded the process correction and independently reran via bunx. No package/lock/dependency changes.
+  - Structural reference: [Dashboard Sidebar — Arun J Dass](https://21st.dev/@arunjdass/components/dashboard-sidebar); only sidebar/content/account-footer relationship adapted. Existing tokens/font retained; no workspace switcher, theme changes or new assets.
+  - Docs verified 2026-12-25 through local Intent guides, installed package types and official sources: [TanStack authenticated routes](https://tanstack.com/router/latest/docs/framework/react/guide/authenticated-routes), [redirect](https://tanstack.com/router/latest/docs/framework/react/api/router/redirectFunction), [Better Auth sign out](https://better-auth.com/docs/authentication/email-password#sign-out), [Playwright authentication](https://playwright.dev/docs/auth).
 
 ---
 

@@ -1,6 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 
 import { buttonVariants } from "@/components/ui/button";
+import { redirectSignedInUser } from "@/features/shell/route-guards";
 
 export const LandingPage = (): React.ReactNode => {
   return (
@@ -21,4 +22,9 @@ export const LandingPage = (): React.ReactNode => {
   );
 };
 
-export const Route = createFileRoute("/")({ component: LandingPage });
+export const Route = createFileRoute("/")({
+  beforeLoad: async (): Promise<void> => {
+    await redirectSignedInUser();
+  },
+  component: LandingPage,
+});
