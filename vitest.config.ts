@@ -14,5 +14,8 @@ export default defineConfig({
     globals: true,
     setupFiles: ["./src/test/setup.ts"],
     include: ["src/**/*.{test,spec}.{ts,tsx}"],
+    // Integration suites share one guarded _test DB, truncating between tests;
+    // run files serially to avoid advisory-lock wait timeouts in beforeAll.
+    fileParallelism: false,
   },
 });

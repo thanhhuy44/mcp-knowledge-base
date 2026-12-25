@@ -203,14 +203,22 @@ Legend: `[ ]` todo, `[~]` in progress, `[x]` done (Gate passed + evidence record
   - **Deferred to P2:** retries/backoff/maxAttempts, stale reclaim, upload/URL/PDF/SSRF extraction, retry API/UI, seed. TASK-1.4 is not marked complete (`[~]`); no P2 requirement claimed.
   - Docs verified 2026-12-25: Nitro official `https://nitro.build/docs/plugins`, `https://nitro.build/config/features` and installed Nitro `3.0.261103-rc` types (`definePlugin`, `NitroRuntimeHooks.close`, `NitroConfig.plugins`); installed Drizzle `0.45.4` `LockConfig`/`.for("update",{skipLocked:true})`.
 
-### [ ] TASK-1.5 — Sources oRPC procedures
+### [~] TASK-1.5 — Sources oRPC procedures (P0 paste/list/get/delete done; P2 upload/URL/retry deferred)
 
 - **Depends:** 1.4 · **Spec:** AGENTS.md §6, §10
 - **Files:** Create `src/orpc/router/source.ts`, `src/orpc/router/__test__/source.test.ts`; register router.
 - **Deliverable:** `source.list({page,limit,status?,kind?,q?})` (`ListResponse<T>`), `get({id})` (metadata, chunks preview, rawText preview 5000 chars), `createPaste`, `createUpload` (size ≤10MB/type `.pdf,.md,.txt`, store `fileBytes` + job, no inline parse), `createUrl` (validation + job), `retry({id})` (failed only; resets job), `delete({id})` (cascade); all workspace-scoped with 404 isolation.
-- **Steps:** [ ] failing integration tests (all create kinds, limits 413/422, retry, delete cascade, cross-workspace 404) → [ ] FAIL → [ ] implement → [ ] PASS → [ ] commit `feat(sources): procedures and upload bytes storage`
-- **Gate:** upload mutation never parses bytes inline; isolation tested.
-- **Evidence:** <!-- paste real outputs -->
+- **Steps (P0 slice complete; P2 pending):** [x] failing integration tests (real auth sessions, create/list/get/delete, isolation, cascade, validation) → [x] FAIL → [x] implement scoped paste procedures + router registration → [x] PASS → [x] commit P0 slice `feat(sources): paste source procedures`
+- **P2 remaining (not done):** `createUpload` (10 MB `.pdf/.md/.txt`, store `fileBytes`+job, no inline parse), `createUrl` (validation+job), `retry({id})` failed-only reset, full 413/422 error code flows, source UI/routes. Original full commit `feat(sources): procedures and upload bytes storage` remains pending; TASK-1.5 stays `[~]`.
+- **Gate:** upload mutation never parses bytes inline; isolation tested. _(Isolation tested in P0; upload part P2)_
+- **Evidence (2026-12-25, `feat/p0-foundation`, P0 slice only):**
+  - Worker TDD RED: all **13** integration tests failed against empty router (`client.source` undefined) after real signups; final scoped GREEN **13/13** real Better-Auth-session + real-Postgres oRPC tests.
+  - Operations: `protectedProcedure` real session via cookies from `auth.api.signUpEmail({asResponse:true})`; workspace resolved with `getOrCreateWorkspace(context.user.id)`. `createPaste` trims title 1..200, text 1..1,000,000, stores rawText + UTF-8 byteSize and inserts pending source + queued job in one transaction (forced job-insert-failure rollback verified with temporary PL/pgSQL trigger cleaned in finally). `list` returns metadata-only `ListResponse` newest first with stable id tie-break, page≥1/limit1..100 defaults1/10, status/kind filters, escaped title-only case-insensitive q, workspace-scoped totals/pagination. `get` returns metadata + rawTextPreview ≤5000/null + rawTextTruncated + ordinal-ordered chunk metadata without embeddings/workspaceId/sourceId; 5000/5001/null boundaries tested. `delete` cascades chunks and jobs for ready/queued sources, missing/cross-workspace returns `ORPCError("NOT_FOUND")` not forbidden; metadata never includes fileBytes/rawText/workspaceId. Invalid auth/inputs rejected (`UNAUTHORIZED`/`BAD_REQUEST`), invalid cookies/session protected.
+  - Mentor Gate first run on fresh `mcp_kb_15_test` exposed test-infra timeout: 2 existing DB suites timed out in `beforeAll` waiting on existing session advisory lock; **not a source procedure failure**. Worker set `fileParallelism: false` in `vitest.config.ts` with rationale so shared guarded `_test` DB suites run serially without lock wait; advisory lock/guards retained.
+  - Final independent Gate on another fresh guarded `mcp_kb_15b_test`: `bun run lint` exit 0; `bun run typecheck` exit 0; `bun run build` exit 0; `git diff --check` exit 0; `bun run test` exit 0, **31 files / 206 tests passed** in 74.81s serialized; no isolation failures.
+  - Independent review: SPEC solid, QUALITY solid, no required findings. Optional low notes deferred to final review: add explicit `%`/`_`/`\` literal LIKE test, defensive trigger cleanup if process killed, close db client if later dynamic import fails.
+  - APIs verified 2026-12-25: installed `@orpc/server 1.16.1` types/runtime (`call`, `createRouterClient`, `ORPCError.code`), Context7 oRPC official docs (`https://orpc.dev/docs`), better-auth `1.7.16` signup response cookies, Zod 4 `z.uuid`. No network in tests, no deps/schema/env changes.
+  - **Deferred to P2:** createUpload/createUrl/retry/upload bytes and full 413/422 flows, UI/chat/MCP/seed. TASK-1.5 not marked complete (`[~]`).
 
 ### [ ] TASK-1.6 — Sources UI (list, add modal tabs, detail, polling)
 
