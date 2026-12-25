@@ -148,14 +148,22 @@ Legend: `[ ]` todo, `[~]` in progress, `[x]` done (Gate passed + evidence record
   - Independent review: SPEC solid, QUALITY solid, no required findings. Optional helper deduplication/fixture case deferred; no blocker. Existing repo-wide Prettier debt outside touched files remains documented at TASK-0.1.
   - Docs/APIs verified 2026-12-25: installed `drizzle-orm 0.45.4` built-in `vector` and `customType` (`bytea` Buffer) types; [Drizzle indexes/constraints](https://orm.drizzle.team/docs/indexes-constraints), [custom types](https://orm.drizzle.team/docs/custom-types), [pgvector HNSW docs](https://github.com/pgvector/pgvector#hnsw) (vector HNSW max 2000 dims).
 
-### [ ] TASK-1.2 — Pure ingestion helpers: chunker, SSRF guard, extractors
+### [~] TASK-1.2 — Pure ingestion helpers: chunker, SSRF guard, extractors (P0 slice done; P2 deferred)
 
 - **Depends:** 1.1 · **Spec:** AGENTS.md §5, §7
 - **Files:** Create `src/lib/ingest/chunk.ts`, `src/lib/http/guard.ts`, `src/lib/ingest/extract.ts`, `seed/fixtures/*.pdf|*.html|*.md` (small test fixtures), `src/lib/ingest/__test__/*.test.ts`, `src/lib/http/__test__/guard.test.ts`.
 - **Deliverable:** `chunkText(normalized: string): Chunk[]` (≤1200 chars, 200-char overlap, forward progress, <20 non-whitespace chars → error); `assertPublicUrl` / `fetchPublicUrl` (http/https only, no credentials, DNS A/AAAA block private/loopback/link-local/CGNAT/reserved incl. IPv4-mapped IPv6, max 5 redirects re-checked, 10s timeout, 2MB cap, `ALLOW_PRIVATE_URLS` dev bypass); `extractUpload(bytes, filename, mime)` for PDF selectable text (empty → `PDF has no extractable text`), MD, TXT; `extractHtmlToText` (strip script/style/noscript, title extraction). Allowed deps only: verified PDF parser + minimal HTML extractor.
-- **Steps:** [ ] failing unit tests (overlap, short text, oversized block; all blocked IP ranges + redirect; PDF fixture + scanned/no-text error; HTML stripping) → [ ] FAIL → [ ] implement → [ ] PASS → [ ] commit `feat(ingest): chunker, SSRF guard and extractors`
-- **Gate:** every blocked IP class asserted; no real network in tests (mock DNS/fetch).
-- **Evidence:** <!-- paste real outputs -->
+- **Steps (P0 slice complete; P2 pending):** [x] failing unit tests (chunker + MD/TXT; SSRF/PDF/HTML deferred) → [x] FAIL → [x] implement P0 helpers → [x] PASS → [x] commit P0 slice `feat(ingest): chunker and markdown/text upload extraction`
+- **P2 remaining (not done):** PDF parser (`PDF has no extractable text`), HTML/title extraction + URL fetching validation, SSRF guard (`src/lib/http/guard.ts`) and fixtures/tests; full Gate and original full commit `feat(ingest): chunker, SSRF guard and extractors` remain pending.
+- **Gate:** every blocked IP class asserted; no real network in tests (mock DNS/fetch). _(P2, deferred)_
+- **Evidence (2026-12-25, `feat/p0-foundation`, P0 slice only):**
+  - Worker TDD RED before implementation: missing chunk/extract modules, 2 failed files/no tests; final scoped GREEN **30 tests** (chunk 20, extract 10), all pure, no mocks/network/DB.
+  - Mentor independent Gate: `bun run lint` exit 0; `bun run typecheck` exit 0; `bun run test` exit 0, **21 files / 137 tests passed**; `bun run build` exit 0; `git diff --check` exit 0. No dependency/config/schema/migration changes.
+  - `normalizeText`: NFKC, CRLF/CR → LF, 3+ newlines → one blank line, no trim, idempotent. `chunkText`: rejects <20 non-whitespace Unicode code points with exact `Source has no extractable text`; blocks trimmed, accumulated ≤1200, subsequent chunks prepend up to 200 chars of prior chunk within budget; prefers newline/sentence cuts then hard slices; Unicode surrogate boundaries protected; ordinals 0-based, `charCount === content.length`, deterministic, forward progress (5000-char case = 5 chunks).
+  - `extractUpload`: only case-insensitive `.md`/`.txt`, base MIME allowlist `""`, `text/plain`, `text/markdown`, `text/x-markdown` after stripping `;` params; strict UTF-8 via `TextDecoder`; errors `Unsupported upload file type` / `Uploaded file is not valid UTF-8 text`; returns raw decoded text (normalization separate).
+  - Optional hardening found in review was applied test-first (RED 4 failed / 26 passed → GREEN 30/30): parameterized MIME types accepted, code-point threshold counting, surrogate-safe cuts/overlap. Independent review and scoped re-review: SPEC solid, QUALITY solid, no required findings.
+  - **Deferred to P2:** PDF extraction, HTML/URL extraction, SSRF guard/tests/fixtures. TASK-1.2 is not marked complete (`[~]`); no P2 requirement claimed done.
+  - Uses standard runtime `TextDecoder` only; verified by strict-UTF-8 tests, no new libraries, fixtures for PDF/HTML, or SSRF code added.
 
 ### [ ] TASK-1.3 — Providers, retrieval, citation parser (pure + mocked HTTP)
 
