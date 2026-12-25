@@ -334,14 +334,21 @@ Legend: `[ ]` todo, `[~]` in progress, `[x]` done (Gate passed + evidence record
 
 ## Phase 4 — Seed, e2e, deploy, README
 
-### [ ] TASK-4.1 — Seed demo workspace, 8 docs, key, cited conversation
+### [~] TASK-4.1 — Seed demo workspace, 8 docs, key, cited conversation (P0 4-doc seed done; remaining 4 docs + key deferred)
 
 - **Depends:** 3.3, 2.3 · **Spec:** AGENTS.md §11
 - **Files:** Create `src/db/seed.ts`, `seed/docs/*.md` (8 fictional Acme Cloud handbook docs: Plans & Pricing, Refund Policy 30 days, SLA, API rate limits 120 req/min, Support hours, Data retention, Onboarding, Security/2FA), `src/db/__test__/seed.test.ts`.
 - **Deliverable:** idempotent seed using `ingestSourceSync` for all 8 docs with current provider config; prints generated demo MCP key once; one demo conversation "Refund window" with user + assistant answer containing citations mapped to the refund chunk (no external LLM call in seed).
-- **Steps:** [ ] failing idempotency/citation test → [ ] FAIL → [ ] implement → [ ] `bun run db:seed && bun run db:seed && bun run test` PASS → [ ] commit `feat(seed): handbook corpus and cited demo`
-- **Gate:** 8 sources ready with chunks >0 and 1536-dim vectors; seeded citations resolve to refund chunk; second seed no duplicates.
-- **Evidence:** <!-- paste real outputs -->
+- **Steps (P0 reduced slice complete; P1/P2 pending):** [x] failing idempotency/citation/CLI-import tests → [x] FAIL → [x] implement reduced 4-doc seed + CLI guard + tests → [x] `bun run db:seed && bun run db:seed && bun run test` PASS → [x] commit P0 slice `feat(seed): demo handbook corpus and cited conversation`
+- **P2/P1 remaining (not done):** 4 more handbook docs (Support Hours, Data Retention, Onboarding, Security/2FA), demo MCP API key creation/printing (P1 after TASK3.1–3.3), full 8-source Gate. Original full commit `feat(seed): handbook corpus and cited demo` pending. TASK-4.1 stays `[~]`; no P2/P1 requirement claimed.
+- **Gate:** 8 sources ready with chunks >0 and 1536-dim vectors; seeded citations resolve to refund chunk; second seed no duplicates. _(P0 verified 4 docs; 8-source/key Gate P2/P1)_
+- **Evidence (2026-12-25, `feat/p0-foundation`, P0 reduced seed only):**
+  - Worker TDD RED: seed test failed importing missing `@/db/seed` (suite fail, 4 skipped); final GREEN **4/4 integration tests** (real guarded Postgres + Better Auth + real ingestSourceSync; fetch spy enforces no external network). Docs word counts: refund-policy 251, plans-pricing 255, sla 238, rate-limits 231 words (all 150–500, distinct facts: 30-day refund, plan pricing, 99.9% SLA, 120 req/min).
+  - `seedDatabase()` exported; CLI main guard avoids auto-run on import. Real demo signup via `auth.api.signUpEmail` (env `SEED_DEMO_EMAIL`/`PASSWORD`), emailVerified true, personal workspace via getOrCreateWorkspace. Per-resource idempotence: 4 docs stored as paste sources rawText file/UTF8 byteSize, ingested via real `ingestSourceSync` to ready + mock/`mock-hash-v1`; ready source with chunks skipped; non-ready/partial source re-ingested; conversation "Refund window" deterministic user exact question + assistant `"Based on the sources: [1] ..."` with citation/retrievedChunkIds resolving to real refund chunk (first chunk includes 30 days), provider mock/`mock-extractive-v1`, timestamps +1ms; no network/LLM call. Test proves demo password signInEmail returns 200 and import doesn't auto-run; second seed leaves all counts/IDs unchanged; failed-source recovery tested.
+  - Mentor independent Gate on fresh guarded `mcp_kb_41_test`: `bun run lint` exit 0; `bun run typecheck` exit 0; `bun run build` exit 0; `git diff --check` exit 0; `bun run test` exit 0, **56 files / 351 tests passed** (179.23s serial).
+  - Actual CLI on dedicated dev DB `mcp_kb` (target checked): ran `bun run db:seed` twice successfully, both printed seeded email/workspace/conversation only (no password). After second run: total users3/workspaces3 (two prior pre-existing users + demo), demo workspace sources=4 all ready each 2 chunks (8 chunks), demo conversation=1, messages=2, assistant citation_count=1, embedding identity mock/mock-hash-v1; no duplicates. Demo workspace id `37f66089-1fd0-4d18-99f7-8d186b7ed8c8`.
+  - Independent review: SPEC solid, QUALITY solid, no required changes. Optional low edge notes deferred: if existing conversation has exactly one message skip logic could miss seeded pair; ready source skip trusts chunkCount without chunk-exists check; symlink CLI guard no realpath; stale citation if refund source re-ingested separately.
+  - **Deferred to P2/P1:** 4 additional docs, demo MCP key (P1), full 8-doc/key Gate. TASK-4.1 not marked complete (`[~]`).
 
 ### [ ] TASK-4.2 — Playwright e2e for the 3 critical flows
 
