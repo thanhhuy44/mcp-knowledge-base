@@ -60,7 +60,7 @@ Bổ sung deferred: `1.2` PDF/HTML/URL + SSRF guard, `1.3` OpenAI-compatible pro
 | Phase | Theme                                             | Tasks   | Status |
 | ----- | ------------------------------------------------- | ------- | ------ |
 | 0     | Foundation, pgvector, workspace, shell            | 0.1–0.3 | 3/3    |
-| 1     | Sources, extraction, worker, providers, retrieval | 1.1–1.6 | 0/6    |
+| 1     | Sources, extraction, worker, providers, retrieval | 1.1–1.6 | 1/6    |
 | 2     | Cited chat                                        | 2.1–2.3 | 0/3    |
 | 3     | API keys and MCP server                           | 3.1–3.3 | 0/3    |
 | 4     | Seed, e2e, deploy, README                         | 4.1–4.3 | 0/3    |
@@ -131,14 +131,22 @@ Legend: `[ ]` todo, `[~]` in progress, `[x]` done (Gate passed + evidence record
 
 ## Phase 1 — Sources, extraction, workers, providers
 
-### [ ] TASK-1.1 — Sources, chunks, ingestion_jobs schema + vector index
+### [x] TASK-1.1 — Sources, chunks, ingestion_jobs schema + vector index
 
 - **Depends:** 0.2 · **Spec:** AGENTS.md §6
 - **Files:** Create `src/db/schema/source.ts`, `chunk.ts`, `ingestion-job.ts`; modify `src/db/schema/index.ts`, `relations.ts`; generate migration.
 - **Deliverable:** `sources` (incl. `fileBytes bytea` null, `rawText`, `status`, `chunkCount`, `embeddingProvider/Model`, `error`), `chunks` (`embedding vector(1536)` NOT NULL, ordinal unique per source), `ingestion_jobs` (attempts, maxAttempts, runAt, lockedAt, lastError, partial unique index one active job/source); HNSW index `USING hnsw (embedding vector_cosine_ops)`; indexes per §6.
-- **Steps:** [ ] failing schema/index test → [ ] FAIL → [ ] implement + migration → [ ] `bun run db:generate && bun run db:migrate && bun run test` PASS → [ ] commit `feat(db): sources, chunks, vector index and ingestion jobs`
+- **Steps:** [x] failing schema/index test → [x] FAIL → [x] implement + migration → [x] `bun run db:generate && bun run db:migrate && bun run test` PASS → [x] commit `feat(db): sources, chunks, vector index and ingestion jobs`
 - **Gate:** migration applies on `pgvector/pgvector:pg16`; vector column and HNSW index exist.
-- **Evidence:** <!-- paste real outputs -->
+- **Evidence (2026-12-25, `feat/p0-foundation`):**
+  - TDD RED on real Postgres against the guarded test harness: 3 new schema files failed (17 failed / 7 existing workspace tests passed) for missing `sources`, `chunks`, `ingestion_jobs`, enums/indexes. After implementation, schema tests GREEN **4 files / 24 tests**.
+  - Independent Gate on fresh dedicated `mcp_kb_11_test`: `bun run lint` exit 0; `bun run typecheck` exit 0; `bun run test` exit 0, **19 files / 107 tests passed**; `bun run build` exit 0; `git diff --check` exit 0. No dependency changes.
+  - `drizzle/0002_dizzy_captain_marvel.sql` generated forward-only and applies cleanly through 0000→0002 on Postgres 16.16 + pgvector 1.0.0. Prior migrations unchanged. Fresh DB stored 0002 SHA-256 matches final SQL bytes.
+  - Actual catalog introspection on both fresh test and dedicated development `mcp_kb`: `embedding vector(1536) NOT NULL`; `chunks_embedding_hnsw_idx ... USING hnsw (embedding vector_cosine_ops)`; `ingestion_jobs_active_source_unique ... (source_id) WHERE (status = ANY (ARRAY['queued'::job_status, 'running'::job_status]))`; `(workspace_id, created_at DESC NULLS LAST)` and other composite/unique indexes/FKs/enums verified.
+  - Real-Postgres behavior tests cover defaults/enums/invalid kinds and statuses, application UUIDs, bytea `Buffer` round trip, FK cascade from sources/workspaces, chunk dimension/null/ordinal uniqueness, and one active job per source while done/failed are permitted. `created_at DESC NULLS LAST` is equivalent for the NOT NULL column.
+  - Guarded dev migration command ran after target check (`127.0.0.1:55435/mcp_kb` only); dedicated DB schema confirmed. No existing/unrelated DB migrated.
+  - Independent review: SPEC solid, QUALITY solid, no required findings. Optional helper deduplication/fixture case deferred; no blocker. Existing repo-wide Prettier debt outside touched files remains documented at TASK-0.1.
+  - Docs/APIs verified 2026-12-25: installed `drizzle-orm 0.45.4` built-in `vector` and `customType` (`bytea` Buffer) types; [Drizzle indexes/constraints](https://orm.drizzle.team/docs/indexes-constraints), [custom types](https://orm.drizzle.team/docs/custom-types), [pgvector HNSW docs](https://github.com/pgvector/pgvector#hnsw) (vector HNSW max 2000 dims).
 
 ### [ ] TASK-1.2 — Pure ingestion helpers: chunker, SSRF guard, extractors
 
