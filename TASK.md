@@ -261,14 +261,23 @@ Legend: `[ ]` todo, `[~]` in progress, `[x]` done (Gate passed + evidence record
   - Independent review: SPEC solid, QUALITY solid, no required findings. Optional note: schema-local `MessageCitation` shape is structurally identical to AI `Citation`, kept local to avoid schema→AI cycle; optional leaf type extraction deferred.
   - APIs verified against installed Drizzle ORM 0.45.4 jsonb/enum declarations and generated PostgreSQL SQL; no new deps/config/env changes.
 
-### [ ] TASK-2.2 — Chat oRPC procedures and non-streaming answer pipeline
+### [~] TASK-2.2 — Chat oRPC procedures and non-streaming answer pipeline (P0 cited happy path done; P2 history/error cases deferred)
 
 - **Depends:** 2.1, 1.3 · **Spec:** AGENTS.md §8
 - **Files:** Create `src/orpc/router/chat.ts`, `src/lib/ai/chat-service.ts`, `src/orpc/router/__test__/chat.test.ts`.
 - **Deliverable:** `conversation.list/create/delete`, `message.send({conversationId?, content})` → retrieves top 6 chunks (6000-char context cap), builds system prompt + last 6 messages, calls chat provider, parses/strips citations, persists user+assistant atomically, sets conversation title from first question (≤60 chars); no ready chunks → fixed message with empty citations and no provider call; provider/embedding failure → transaction rollback + error; workspace isolation 404.
-- **Steps:** [ ] failing integration tests (cited answer, invalid marker stripping, history limit, no-sources path, rollback on provider error, isolation) → [ ] FAIL → [ ] implement → [ ] PASS → [ ] commit `feat(chat): cited answer pipeline and procedures`
+- **Steps (P0 slice complete; P2 pending):** [x] failing pure+integration tests → [x] FAIL → [x] implement chat-service/router/registration + mock-chat system fallback → [x] PASS → [x] commit P0 slice `feat(chat): conversation CRUD and cited message pipeline`
+- **P2 remaining (not done):** last-6 conversation history window passed to provider and exhaustive history tests; explicit `embedding_failed`/provider error mapping + injectable failure rollback tests; OpenAI-compatible chat client. TASK-2.2 remains `[~]`; original full commit `feat(chat): cited answer pipeline and procedures` pending P2.
 - **Gate:** no partial messages persisted on failure; citations resolve to real chunks.
-- **Evidence:** <!-- paste real outputs -->
+- **Evidence (2026-12-25, `feat/p0-foundation`, P0 slice only):**
+  - Worker TDD RED: missing chat-service import, 2 new mock-chat system-fallback tests failed, 10 chat integration tests failed (unregistered routers). Final scoped GREEN **3 files / 30 tests** (8 pure chat-service, 12 mock-chat, 10 real auth+Postgres chat integration).
+  - `conversation.list/create/delete` protected/scoped: list only own workspace metadata ordered updatedAt desc/id desc; create optional title default "New chat"; delete cascade messages; missing/cross workspace NOT_FOUND. `message.send` content trimmed 1..4000, optional uuid conversationId; cross/missing conversation checked before retrieval -> NOT_FOUND; real auth/pg tests.
+  - `chat-service` exact base system prompt; `[n] source title — snippet` em-dash context lines normalized to one line with sequence; stop before total context >6000; `system = base + "\n\n" + contextBlock`, current user message question only. Mock chat user-context preference preserved; added system-context fallback so context is not duplicated in user message. `parseCitations` against included chunks only; `retrievedChunkIds` = included ids.
+  - Happy path: real paste source + worker ready -> retrieval top6 -> mock chat cited answer -> single transaction creates/updates conversation, sets title from first question trim/collapse/≤60 (including existing empty conversation), inserts user message with empty arrays/null provider + assistant with parsed citations/retrieved ids/provider+model/tokens; subsequent message preserves title, touches updatedAt, returns `{conversation,userMessage,assistantMessage}`. Provider/embedding work occurs before transaction so failures write nothing (P2 explicit mapping/tests deferred).
+  - Safety no-ready-sources path: retrieval [] skips chat provider, persists user + fixed exact `"I couldn't find any ready sources for this question yet. Add a source or wait for ingestion to finish."`, citations/retrievedChunkIds [], provider/model/tokens null.
+  - Mentor independent Gate on fresh `mcp_kb_22_test`: `bun run lint` exit 0; `bun run typecheck` exit 0; `bun run build` exit 0; `git diff --check` exit 0; `bun run test` exit 0, **47 files / 303 tests passed** (148.42s serial). No deps/schema/migration/env/UI/seed changes.
+  - Independent review: SPEC solid, QUALITY solid, no required findings. Optional low notes deferred: assistant createdAt fixed +1ms wall-clock helper for concurrent sends; buildContextBlock computed twice; conversation existence/first check outside transaction for concurrent sends (P2).
+  - **Deferred to P2:** last-6 history window/tests, explicit provider/embedding error mapping and failure injection rollback tests, OpenAI chat client, concurrent-send hardening, UI/seed/MCP. TASK-2.2 not marked complete (`[~]`); no P2 requirement claimed.
 
 ### [ ] TASK-2.3 — Chat UI with citation cards
 

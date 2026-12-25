@@ -93,6 +93,50 @@ describe("mockChatProvider", () => {
     expect(result.text).toBe(NO_CONTEXT_FALLBACK);
   });
 
+  it("falls back to context lines in the system prompt when the last user message has none", async () => {
+    const result = await mockChatProvider.complete({
+      system: [
+        "You answer only from the provided context.",
+        "",
+        "[1] Refund Policy — Customers have 30 days to request a refund.",
+        "[2] Plans & Pricing — The Pro plan costs $29 per month.",
+        "[3] Support Hours — Support is available 24/7.",
+        "[4] Data Retention — Logs are kept for 90 days.",
+      ].join("\n"),
+      messages: [
+        {
+          role: "user",
+          content: "How long do customers have to request a refund?",
+        },
+      ],
+    });
+
+    expect(result.text).toBe(
+      "Based on the sources: [1] Customers have 30 days to request a refund. [2] The Pro plan costs $29 per month. [3] Support is available 24/7.",
+    );
+  });
+
+  it("prefers system context over earlier user message context when the last user message has none", async () => {
+    const result = await mockChatProvider.complete({
+      system:
+        "System instructions.\n\n[1] System Handbook — System context snippet.",
+      messages: [
+        {
+          role: "user",
+          content: contextMessage("Earlier question", [
+            "[1] Old Handbook — Old user context snippet.",
+          ]),
+        },
+        { role: "assistant", content: "Earlier answer [1]" },
+        { role: "user", content: "Plain follow-up question" },
+      ],
+    });
+
+    expect(result.text).toBe(
+      "Based on the sources: [1] System context snippet.",
+    );
+  });
+
   it("returns the deterministic fallback without markers when no context matches", async () => {
     const result = await mockChatProvider.complete({
       system: "System",

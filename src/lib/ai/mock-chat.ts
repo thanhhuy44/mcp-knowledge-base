@@ -60,9 +60,12 @@ export const mockChatProvider: ChatProvider = {
     throwIfAborted(input.signal);
 
     const lastUserMessage = findLastUserMessage(input.messages);
-    const contexts = lastUserMessage
-      ? parseContextLines(lastUserMessage.content).slice(0, 3)
+    const userContexts = lastUserMessage
+      ? parseContextLines(lastUserMessage.content)
       : [];
+    const contexts = (
+      userContexts.length > 0 ? userContexts : parseContextLines(input.system)
+    ).slice(0, 3);
 
     const text =
       contexts.length === 0
