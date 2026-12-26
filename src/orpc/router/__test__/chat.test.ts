@@ -1,10 +1,21 @@
 // @vitest-environment node
 import { createRouterClient, ORPCError, type RouterClient } from "@orpc/server";
 import { asc, eq } from "drizzle-orm";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import type * as DbApi from "@/db";
 import type * as SchemaApi from "@/db/schema";
+import type * as ChatServiceApi from "@/lib/ai/chat-service";
+import type { ChatMessage, ChatProvider } from "@/lib/ai/types";
 import type * as AuthApi from "@/lib/auth";
 import type * as WorkerApi from "@/lib/ingest/worker";
 import type router from "@/orpc/router";
@@ -23,6 +34,7 @@ interface ChatRouterTestContext {
   router: AppRouter;
   auth: typeof AuthApi.auth;
   worker: typeof WorkerApi;
+  chatService: typeof ChatServiceApi;
 }
 
 interface SignedUpUser {
@@ -170,14 +182,21 @@ const getConversationRow = async (
 beforeAll(async () => {
   const database = await setupIntegrationDatabase();
   try {
-    const [dbModule, schemaModule, routerModule, authModule, workerModule] =
-      await Promise.all([
-        import("@/db"),
-        import("@/db/schema"),
-        import("@/orpc/router"),
-        import("@/lib/auth"),
-        import("@/lib/ingest/worker"),
-      ]);
+    const [
+      dbModule,
+      schemaModule,
+      routerModule,
+      authModule,
+      workerModule,
+      chatServiceModule,
+    ] = await Promise.all([
+      import("@/db"),
+      import("@/db/schema"),
+      import("@/orpc/router"),
+      import("@/lib/auth"),
+      import("@/lib/ingest/worker"),
+      import("@/lib/ai/chat-service"),
+    ]);
 
     context = {
       database,
@@ -186,6 +205,7 @@ beforeAll(async () => {
       router: routerModule.default,
       auth: authModule.auth,
       worker: workerModule,
+      chatService: chatServiceModule,
     };
   } catch (error) {
     await database.close();
@@ -195,6 +215,10 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   await requireContext().database.reset();
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
 });
 
 afterAll(async () => {
@@ -1025,5 +1049,347 @@ describe("message.send", () => {
     expect(sent.conversation.title).toBe("q".repeat(60));
     expect(sent.conversation.title).toHaveLength(60);
     expect(sent.assistantMessage.content).toBe(NO_READY_SOURCES_MESSAGE);
+  });
+});
+
+describe("message history and provider failure mapping", () => {
+  it("passes only the last six existing conversation messages before the new question and persists the cited answer", async () => {
+    const active = requireContext();
+    const alice = await signUp(active, "chat-history@example.com");
+    const client = createClient(active, alice.headers);
+    const workspaceId = await getWorkspaceIdForUser(active, alice.id);
+    await createPaste(
+      client,
+      "Refund Policy",
+      "Customers may request a refund within 30 days of purchase and receive a confirmation email.",
+    );
+    await expect(active.worker.runIngestionOnce()).resolves.toBe(true);
+    const conversation = await client.conversation.create({
+      title: "Existing chat",
+    });
+    for (const question of [
+      "Q1 refund?",
+      "Q2 refund?",
+      "Q3 refund?",
+      "Q4 refund?",
+    ]) {
+      await client.message.send({
+        conversationId: conversation.id,
+        content: question,
+      });
+    }
+    const existingMessages = await getMessagesForConversation(
+      active,
+      conversation.id,
+    );
+    expect(existingMessages).toHaveLength(8);
+    const beforeFourth = await getConversationRow(active, conversation.id);
+    expect(beforeFourth?.title).toBe("Q1 refund?");
+
+    const captured: Array<{ system: string; messages: ChatMessage[] }> = [];
+    const recordingProvider: ChatProvider = {
+      identity: { provider: "mock", model: "recording-v1" },
+      complete: async (
+        input,
+      ): Promise<{
+        text: string;
+        inputTokens?: number;
+        outputTokens?: number;
+      }> => {
+        captured.push({
+          system: input.system,
+          messages: input.messages.map((message) => ({ ...message })),
+        });
+        return {
+          text: "Final answer [1]",
+          inputTokens: 10,
+          outputTokens: 5,
+        };
+      },
+    };
+
+    const result = await active.chatService.sendMessage(
+      {
+        workspaceId,
+        conversationId: conversation.id,
+        content: "Q5 final?",
+      },
+      { getChatProvider: () => recordingProvider },
+    );
+
+    expect(captured).toHaveLength(1);
+    const expectedHistory = existingMessages.slice(-6).map((message) => ({
+      role: message.role,
+      content: message.content,
+    }));
+    expect(captured[0]?.messages).toEqual([
+      ...expectedHistory,
+      { role: "user", content: "Q5 final?" },
+    ]);
+    expect(captured[0]?.messages).toHaveLength(
+      active.chatService.HISTORY_MESSAGE_LIMIT + 1,
+    );
+    const historyMessages = captured[0]?.messages.slice(0, -1) ?? [];
+    expect(historyMessages).toHaveLength(6);
+    for (const message of historyMessages) {
+      expect(["user", "assistant"]).toContain(message.role);
+      expect(typeof message.content).toBe("string");
+    }
+    expect(captured[0]?.messages.at(-1)).toEqual({
+      role: "user",
+      content: "Q5 final?",
+    });
+    expect(captured[0]?.system).toContain("[1] Refund Policy");
+    expect(captured[0]?.system).toContain("within 30 days of purchase");
+
+    expect(result.conversation.title).toBe("Q1 refund?");
+    expect(result.assistantMessage.content).toBe("Final answer [1]");
+    expect(result.assistantMessage.provider).toBe("mock");
+    expect(result.assistantMessage.model).toBe("recording-v1");
+    expect(result.assistantMessage.inputTokens).toBe(10);
+    expect(result.assistantMessage.outputTokens).toBe(5);
+    expect(result.assistantMessage.retrievedChunkIds).toHaveLength(1);
+    expect(result.assistantMessage.citations).toHaveLength(1);
+    expect(result.assistantMessage.citations[0]?.chunkId).toBe(
+      result.assistantMessage.retrievedChunkIds[0],
+    );
+    expect(result.assistantMessage.citations[0]?.sourceTitle).toBe(
+      "Refund Policy",
+    );
+    const messagesAfter = await getMessagesForConversation(
+      active,
+      conversation.id,
+    );
+    expect(messagesAfter).toHaveLength(10);
+  });
+
+  it("maps embedding failures to embedding_failed without calling the chat provider or persisting rows", async () => {
+    const active = requireContext();
+    const alice = await signUp(active, "chat-embedding-failure@example.com");
+    const client = createClient(active, alice.headers);
+    const workspaceId = await getWorkspaceIdForUser(active, alice.id);
+    let chatProviderCalled = false;
+    const guardedProvider: ChatProvider = {
+      identity: { provider: "mock", model: "guarded-v1" },
+      complete: async (): Promise<{ text: string }> => {
+        chatProviderCalled = true;
+        return { text: "should not run" };
+      },
+    };
+    const failingRetrieve = async (): Promise<never> => {
+      throw new Error("embedding backend unavailable");
+    };
+
+    await expect(
+      active.chatService.sendMessage(
+        { workspaceId, content: "How do refunds work?" },
+        {
+          retrieveChunks: failingRetrieve,
+          getChatProvider: () => guardedProvider,
+        },
+      ),
+    ).rejects.toMatchObject({
+      code: "embedding_failed",
+      status: 502,
+    });
+    expect(chatProviderCalled).toBe(false);
+    expect(
+      await active.db
+        .select()
+        .from(active.schema.conversations)
+        .where(eq(active.schema.conversations.workspaceId, workspaceId)),
+    ).toEqual([]);
+    expect(
+      await active.db
+        .select()
+        .from(active.schema.messages)
+        .where(eq(active.schema.messages.workspaceId, workspaceId)),
+    ).toEqual([]);
+
+    const conversation = await client.conversation.create({
+      title: "Existing conversation",
+    });
+    const before = await getConversationRow(active, conversation.id);
+    await expect(
+      active.chatService.sendMessage(
+        {
+          workspaceId,
+          conversationId: conversation.id,
+          content: "How do refunds work?",
+        },
+        {
+          retrieveChunks: failingRetrieve,
+          getChatProvider: () => guardedProvider,
+        },
+      ),
+    ).rejects.toMatchObject({ code: "embedding_failed", status: 502 });
+    expect(chatProviderCalled).toBe(false);
+    expect(await getMessagesForConversation(active, conversation.id)).toEqual(
+      [],
+    );
+    const after = await getConversationRow(active, conversation.id);
+    expect(after?.title).toBe("Existing conversation");
+    expect(after?.updatedAt).toEqual(before?.updatedAt);
+
+    vi.stubEnv("EMBEDDING_PROVIDER", "invalid");
+    const routerError = await expectORPCError(
+      client.message.send({ content: "How do refunds work?" }),
+      "embedding_failed",
+    );
+    expect(routerError.status).toBe(502);
+    const conversations = await active.db
+      .select()
+      .from(active.schema.conversations)
+      .where(eq(active.schema.conversations.workspaceId, workspaceId));
+    expect(conversations).toHaveLength(1);
+    expect(conversations[0]?.id).toBe(conversation.id);
+    expect(
+      await active.db
+        .select()
+        .from(active.schema.messages)
+        .where(eq(active.schema.messages.workspaceId, workspaceId)),
+    ).toEqual([]);
+  });
+
+  it("maps chat provider failures to chat_failed without persisting rows", async () => {
+    const active = requireContext();
+    const alice = await signUp(active, "chat-provider-failure@example.com");
+    const client = createClient(active, alice.headers);
+    const workspaceId = await getWorkspaceIdForUser(active, alice.id);
+    await createPaste(
+      client,
+      "Refund Policy",
+      "Customers may request a refund within 30 days of purchase and receive a confirmation email.",
+    );
+    await expect(active.worker.runIngestionOnce()).resolves.toBe(true);
+    const failingProvider: ChatProvider = {
+      identity: { provider: "mock", model: "broken-v1" },
+      complete: async (): Promise<{ text: string }> => {
+        throw new Error("chat backend unavailable");
+      },
+    };
+
+    await expect(
+      active.chatService.sendMessage(
+        { workspaceId, content: "How do refunds work?" },
+        { getChatProvider: () => failingProvider },
+      ),
+    ).rejects.toMatchObject({ code: "chat_failed", status: 502 });
+    expect(
+      await active.db
+        .select()
+        .from(active.schema.conversations)
+        .where(eq(active.schema.conversations.workspaceId, workspaceId)),
+    ).toEqual([]);
+    expect(
+      await active.db
+        .select()
+        .from(active.schema.messages)
+        .where(eq(active.schema.messages.workspaceId, workspaceId)),
+    ).toEqual([]);
+
+    const conversation = await client.conversation.create({
+      title: "Existing chat",
+    });
+    const before = await getConversationRow(active, conversation.id);
+    await expect(
+      active.chatService.sendMessage(
+        {
+          workspaceId,
+          conversationId: conversation.id,
+          content: "How do refunds work?",
+        },
+        { getChatProvider: () => failingProvider },
+      ),
+    ).rejects.toMatchObject({ code: "chat_failed", status: 502 });
+    expect(await getMessagesForConversation(active, conversation.id)).toEqual(
+      [],
+    );
+    const after = await getConversationRow(active, conversation.id);
+    expect(after?.title).toBe("Existing chat");
+    expect(after?.updatedAt).toEqual(before?.updatedAt);
+
+    vi.stubEnv("CHAT_PROVIDER", "invalid");
+    const routerError = await expectORPCError(
+      client.message.send({ content: "How do refunds work?" }),
+      "chat_failed",
+    );
+    expect(routerError.status).toBe(502);
+    expect(await getMessagesForConversation(active, conversation.id)).toEqual(
+      [],
+    );
+    const conversations = await active.db
+      .select()
+      .from(active.schema.conversations)
+      .where(eq(active.schema.conversations.workspaceId, workspaceId));
+    expect(conversations).toHaveLength(1);
+  });
+
+  it("rolls back conversation and user message writes when persisting the assistant message fails", async () => {
+    const active = requireContext();
+    const alice = await signUp(active, "chat-tx-rollback@example.com");
+    const client = createClient(active, alice.headers);
+    const workspaceId = await getWorkspaceIdForUser(active, alice.id);
+    await createPaste(
+      client,
+      "Refund Policy",
+      "Customers may request a refund within 30 days of purchase and receive a confirmation email.",
+    );
+    await expect(active.worker.runIngestionOnce()).resolves.toBe(true);
+
+    await active.db.$client.query(`
+      CREATE OR REPLACE FUNCTION chat_test_fail_assistant_insert()
+      RETURNS trigger AS $$
+      BEGIN
+        IF NEW.role = 'assistant' THEN
+          RAISE EXCEPTION 'forced assistant insert failure';
+        END IF;
+        RETURN NEW;
+      END;
+      $$ LANGUAGE plpgsql;
+      DROP TRIGGER IF EXISTS chat_test_fail_assistant ON messages;
+      CREATE TRIGGER chat_test_fail_assistant
+        BEFORE INSERT ON messages
+        FOR EACH ROW EXECUTE FUNCTION chat_test_fail_assistant_insert();
+    `);
+    try {
+      await expect(
+        client.message.send({ content: "Create before rollback?" }),
+      ).rejects.toThrow();
+      expect(
+        await active.db
+          .select()
+          .from(active.schema.conversations)
+          .where(eq(active.schema.conversations.workspaceId, workspaceId)),
+      ).toEqual([]);
+      expect(
+        await active.db
+          .select()
+          .from(active.schema.messages)
+          .where(eq(active.schema.messages.workspaceId, workspaceId)),
+      ).toEqual([]);
+
+      const conversation = await client.conversation.create({
+        title: "Rollback Chat",
+      });
+      const before = await getConversationRow(active, conversation.id);
+      await expect(
+        client.message.send({
+          conversationId: conversation.id,
+          content: "Existing before rollback?",
+        }),
+      ).rejects.toThrow();
+      expect(await getMessagesForConversation(active, conversation.id)).toEqual(
+        [],
+      );
+      const after = await getConversationRow(active, conversation.id);
+      expect(after?.title).toBe("Rollback Chat");
+      expect(after?.updatedAt).toEqual(before?.updatedAt);
+    } finally {
+      await active.db.$client.query(`
+        DROP TRIGGER IF EXISTS chat_test_fail_assistant ON messages;
+        DROP FUNCTION IF EXISTS chat_test_fail_assistant_insert();
+      `);
+    }
   });
 });

@@ -7,10 +7,12 @@ import {
   CHAT_SYSTEM_PROMPT,
   CONTEXT_MAX_CHARS,
   CONVERSATION_TITLE_MAX_LENGTH,
+  HISTORY_MESSAGE_LIMIT,
   NO_READY_SOURCES_MESSAGE,
 } from "@/lib/ai/chat-service";
 import { parseCitations } from "@/lib/ai/citations";
 import type { RetrievedChunk } from "@/lib/ai/retrieval";
+import type { ChatMessage } from "@/lib/ai/types";
 
 const makeChunk = (
   number: number,
@@ -155,6 +157,35 @@ describe("buildChatPrompt", () => {
     expect(prompt.system).toBe(CHAT_SYSTEM_PROMPT);
     expect(prompt.messages).toEqual([
       { role: "user", content: "What is the refund window?" },
+    ]);
+  });
+
+  it("includes only the latest six history messages before the current question", () => {
+    const history: ChatMessage[] = Array.from({ length: 8 }, (_, index) => ({
+      role: index % 2 === 0 ? "user" : "assistant",
+      content: `history-${index + 1}`,
+    }));
+    const chunks = [
+      makeChunk(1, {
+        sourceTitle: "Refund Policy",
+        content: "Customers have 30 days.",
+      }),
+    ];
+
+    const prompt = buildChatPrompt(chunks, "Current question?", history);
+
+    expect(HISTORY_MESSAGE_LIMIT).toBe(6);
+    expect(prompt.system).toBe(
+      `${CHAT_SYSTEM_PROMPT}\n\n[1] Refund Policy — Customers have 30 days.`,
+    );
+    expect(prompt.messages).toEqual([
+      { role: "user", content: "history-3" },
+      { role: "assistant", content: "history-4" },
+      { role: "user", content: "history-5" },
+      { role: "assistant", content: "history-6" },
+      { role: "user", content: "history-7" },
+      { role: "assistant", content: "history-8" },
+      { role: "user", content: "Current question?" },
     ]);
   });
 });
