@@ -330,14 +330,18 @@ Legend: `[ ]` todo, `[~]` in progress, `[x]` done (Gate passed + evidence record
   - Gate on fresh `mcp_kb_32_test`: `bun run lint` exit 0; `bun run typecheck` exit 0; `bun run build` exit 0; `git diff --check` exit 0; `bun run test` exit 0, **61 files / 379 tests passed** (202.19s serial). Route tree regenerated (`src/routeTree.gen.ts`).
   - Production-build network smoke (`/tmp/opencode/mcp-kb-mcp-smoke.mjs`, real `bun run start` on `:4322` against fresh `mcp_kb_32_smoke`): `/healthz` 200; created key over HTTP `/api/rpc/key/create`; no-auth/bad-auth 401; GET 405; oversize 413; official SDK 1.32.3 `Client` + `StreamableHTTPClientTransport` handshake server `mcp-knowledge-base@1.0.0`, listTools exactly 3, `search_docs` 3 results top Refund Policy similarity 0.197 includes "30 days", `get_source` 1566 chars ready, `list_sources` 4 docs, `key.list` lastUsedAt set without plaintext/hash; revoked key → 401. README updated with MCP config and exact tested client.
 
-### [ ] TASK-3.3 — API keys UI + MCP config snippet
+### [x] TASK-3.3 — API keys UI + MCP config snippet
 
 - **Depends:** 3.1, 0.3 · **Spec:** AGENTS.md §10
 - **Files:** Create `src/routes/_authenicated/keys/index.tsx`, `src/features/key/` (context/components/modals/`__test__/`).
 - **Deliverable:** keys list (name, prefix, created, lastUsed, revoked), create modal → one-time key reveal modal with copy + MCP client config JSON using window origin and key, revoke confirm, copy-config button with `<api-key>` placeholder for existing keys.
-- **Steps:** [ ] failing component tests → [ ] FAIL → [ ] implement → [ ] PASS → [ ] commit `feat(ui): MCP keys and client config`
+- **Steps:** [x] failing component tests → [x] FAIL → [x] implement → [x] PASS → [x] commit `feat(ui): MCP keys and client config`
 - **Gate:** full key shown only once; config snippet uses `/mcp` + `Authorization: Bearer`.
-- **Evidence:** <!-- paste real outputs -->
+- **Evidence (2026-12-26, `feat/p0-foundation`):**
+  - TDD RED: all 8 new feature suites failed on missing modules; GREEN **8 files / 44 tests** (`format.test.ts`, `header.test.tsx`, `table.test.tsx`, `create-key.test.tsx`, `created-key.test.tsx`, `revoke-key.test.tsx`, `context.test.tsx`, `index.test.tsx`).
+  - Thin route prefetches `key.list`. Context owns list query, create/revoke mutations + createdKey state: create success stores returned plaintext once, closes create modal, invalidates `key.list`, toasts; revoke success closes modal, invalidates list; `dismissCreatedKey` clears createdKey and resets mutation data. Table states loading/error retry/empty/loaded; shows name, 12-char prefix only (with ellipsis), created, last used (Never), Active/Revoked badge; active rows have Copy config (copies origin + `/mcp` + `Bearer <api-key>` placeholder) and Revoke; revoked rows have no actions. Create modal validates trimmed name 1..80; created-key modal shows full key, one-time warning, origin-based config with key embedded, Copy key / Copy config / Done; close/Escape calls dismiss so plaintext disappears. Revoke confirm warns 401 + cannot be undone, disables/blocks close while pending.
+  - Gate on fresh `mcp_kb_33_test`: `bun run lint` exit 0; `bun run typecheck` exit 0; `bun run build` exit 0; `git diff --check` exit 0; `bun run test` exit 0, **69 files / 423 tests passed** (235.83s serial).
+  - Production browser smoke (`/tmp/opencode/mcp-kb-keys-ui-smoke.mjs`, fresh `mcp_kb_33_smoke`, real `bun run start` on `:4323`): demo login → `/keys` empty; create validation "Name is required"; reveal modal shows 47-char `mkb_` key + config JSON with origin `/mcp` + Bearer key; Copy key / Copy config verified via clipboard; Done closes; list shows prefix/Active/Never and full key absent from body; active Copy config clipboard contains `<api-key>` placeholder and not plaintext; reload never shows plaintext; revoke modal Cancel keeps Active; confirm revokes → Revoked badge and no copy/revoke buttons; 390×844 no page overflow; screenshots `/tmp/opencode/mcp-kb-keys-{reveal,desktop,mobile}.png`; zero page errors.
 
 ---
 
