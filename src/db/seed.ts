@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 
 import { db } from "@/db";
 import {
+  apiKeys,
   chunks,
   conversations,
   type MessageCitation,
@@ -14,6 +15,7 @@ import {
   user,
 } from "@/db/schema";
 import { env } from "@/env";
+import { generateApiKey } from "@/lib/api-keys/keys";
 import { auth } from "@/lib/auth";
 import { ingestSourceSync } from "@/lib/ingest/pipeline";
 import { getOrCreateWorkspace } from "@/lib/workspaces";
@@ -30,6 +32,7 @@ export interface SeedResult {
   workspaceId: string;
   sourceCount: number;
   conversationId: string;
+  mcpKey: string | null;
 }
 
 type SeedDoc = (typeof DEMO_DOCS)[number];
@@ -41,6 +44,7 @@ const SEED_DOCS_DIR = fileURLToPath(
   new URL("../../seed/docs/", import.meta.url),
 );
 const SEED_CONVERSATION_TITLE = "Refund window";
+export const DEMO_MCP_KEY_NAME = "Demo MCP key";
 const REFUND_SOURCE_TITLE = "Refund Policy";
 const REFUND_QUESTION = "How long do customers have to request a refund?";
 const SEED_ASSISTANT_PROVIDER = "mock";
@@ -324,6 +328,42 @@ const ensureSeededConversation = async (
   });
 };
 
+const ensureDemoMcpKey = async (
+  workspaceId: string,
+): Promise<string | null> => {
+  const [existingKey] = await db
+    .select({ id: apiKeys.id })
+    .from(apiKeys)
+    .where(
+      and(
+        eq(apiKeys.workspaceId, workspaceId),
+        eq(apiKeys.name, DEMO_MCP_KEY_NAME),
+      ),
+    )
+    .limit(1);
+
+  if (existingKey) {
+    return null;
+  }
+
+  const generated = generateApiKey();
+  const [created] = await db
+    .insert(apiKeys)
+    .values({
+      workspaceId,
+      name: DEMO_MCP_KEY_NAME,
+      keyPrefix: generated.keyPrefix,
+      keyHash: generated.keyHash,
+    })
+    .returning({ id: apiKeys.id });
+
+  if (!created) {
+    throw new Error("Failed to create demo MCP key");
+  }
+
+  return generated.key;
+};
+
 export const seedDatabase = async (): Promise<SeedResult> => {
   const userId = await ensureDemoUser(
     env.SEED_DEMO_EMAIL,
@@ -336,12 +376,14 @@ export const seedDatabase = async (): Promise<SeedResult> => {
   }
 
   const conversationId = await ensureSeededConversation(workspace.id);
+  const mcpKey = await ensureDemoMcpKey(workspace.id);
 
   return {
     userId,
     workspaceId: workspace.id,
     sourceCount: DEMO_DOCS.length,
     conversationId,
+    mcpKey,
   };
 };
 
@@ -359,6 +401,15 @@ const runCli = async (): Promise<void> => {
     console.log(
       `Seeded ${result.sourceCount} docs for ${env.SEED_DEMO_EMAIL} in workspace ${result.workspaceId} (conversation "${SEED_CONVERSATION_TITLE}").`,
     );
+    if (result.mcpKey) {
+      console.log(
+        `${DEMO_MCP_KEY_NAME} (shown once, store it now): ${result.mcpKey}`,
+      );
+    } else {
+      console.log(
+        `${DEMO_MCP_KEY_NAME} already exists; its plaintext is not stored and is not shown again.`,
+      );
+    }
   } catch (error) {
     console.error(`Seed failed: ${getErrorMessage(error)}`);
     process.exitCode = 1;

@@ -17,6 +17,7 @@ import type * as DbApi from "@/db";
 import type * as SchemaApi from "@/db/schema";
 import type * as SeedApi from "@/db/seed";
 import type * as EnvApi from "@/env";
+import type * as KeysApi from "@/lib/api-keys/keys";
 import type * as AuthApi from "@/lib/auth";
 import {
   type IntegrationDatabase,
@@ -29,6 +30,7 @@ interface SeedTestContext {
   schema: typeof SchemaApi;
   auth: typeof AuthApi.auth;
   env: typeof EnvApi.env;
+  keys: typeof KeysApi;
   seed: typeof SeedApi;
 }
 
@@ -45,6 +47,7 @@ interface SeedCounts {
   chunks: number;
   conversations: number;
   messages: number;
+  apiKeys: number;
 }
 
 const SEED_DOCS: SeedDocDefinition[] = [
@@ -72,6 +75,8 @@ const SEED_DOCS: SeedDocDefinition[] = [
 
 const REFUND_QUESTION = "How long do customers have to request a refund?";
 const SEED_CONVERSATION_TITLE = "Refund window";
+const DEMO_MCP_KEY_NAME = "Demo MCP key";
+const API_KEY_PATTERN = /^mkb_[A-Za-z0-9_-]{43}$/u;
 const SEED_DOCS_DIR = new URL("../../../seed/docs/", import.meta.url);
 
 let context: SeedTestContext | undefined;
@@ -96,6 +101,7 @@ const snapshotCounts = async (active: SeedTestContext): Promise<SeedCounts> => {
     chunkCount,
     conversationCount,
     messageCount,
+    apiKeyCount,
   ] = await Promise.all([
     active.db
       .select({ value: count() })
@@ -121,6 +127,10 @@ const snapshotCounts = async (active: SeedTestContext): Promise<SeedCounts> => {
       .select({ value: count() })
       .from(active.schema.messages)
       .then((rows) => rows[0]?.value ?? 0),
+    active.db
+      .select({ value: count() })
+      .from(active.schema.apiKeys)
+      .then((rows) => rows[0]?.value ?? 0),
   ]);
 
   return {
@@ -130,20 +140,28 @@ const snapshotCounts = async (active: SeedTestContext): Promise<SeedCounts> => {
     chunks: Number(chunkCount),
     conversations: Number(conversationCount),
     messages: Number(messageCount),
+    apiKeys: Number(apiKeyCount),
   };
 };
 
 beforeAll(async () => {
   const database = await setupIntegrationDatabase();
   try {
-    const [dbModule, schemaModule, authModule, envModule, seedModule] =
-      await Promise.all([
-        import("@/db"),
-        import("@/db/schema"),
-        import("@/lib/auth"),
-        import("@/env"),
-        import("@/db/seed"),
-      ]);
+    const [
+      dbModule,
+      schemaModule,
+      authModule,
+      envModule,
+      seedModule,
+      keysModule,
+    ] = await Promise.all([
+      import("@/db"),
+      import("@/db/schema"),
+      import("@/lib/auth"),
+      import("@/env"),
+      import("@/db/seed"),
+      import("@/lib/api-keys/keys"),
+    ]);
 
     context = {
       database,
@@ -152,6 +170,7 @@ beforeAll(async () => {
       auth: authModule.auth,
       env: envModule.env,
       seed: seedModule,
+      keys: keysModule,
     };
   } catch (error) {
     await database.close();
@@ -228,6 +247,7 @@ describe("seedDatabase", () => {
       chunks: 0,
       conversations: 0,
       messages: 0,
+      apiKeys: 0,
     });
 
     const demoEmail = active.env.SEED_DEMO_EMAIL;
@@ -244,6 +264,7 @@ describe("seedDatabase", () => {
     expect(result.conversationId).toMatch(
       /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu,
     );
+    expect(result.mcpKey).toMatch(API_KEY_PATTERN);
 
     const [demoUser] = await active.db
       .select()
@@ -465,8 +486,16 @@ describe("seedDatabase", () => {
       chunks: firstCounts.chunks,
       conversations: 1,
       messages: 2,
+      apiKeys: 1,
     });
-    expect(secondResult).toEqual(firstResult);
+    expect(firstResult.mcpKey).toMatch(API_KEY_PATTERN);
+    expect(secondResult.mcpKey).toBeNull();
+    expect(secondResult).toMatchObject({
+      userId: firstResult.userId,
+      workspaceId: firstResult.workspaceId,
+      sourceCount: firstResult.sourceCount,
+      conversationId: firstResult.conversationId,
+    });
 
     const secondSourceRows = await active.db
       .select()
@@ -543,7 +572,13 @@ describe("seedDatabase", () => {
     const secondCounts = await snapshotCounts(active);
 
     expect(secondCounts).toEqual(firstCounts);
-    expect(secondResult).toEqual(firstResult);
+    expect(secondResult.mcpKey).toBeNull();
+    expect(secondResult).toMatchObject({
+      userId: firstResult.userId,
+      workspaceId: firstResult.workspaceId,
+      sourceCount: firstResult.sourceCount,
+      conversationId: firstResult.conversationId,
+    });
 
     const [restoredSource] = await active.db
       .select()
@@ -562,6 +597,65 @@ describe("seedDatabase", () => {
       .from(active.schema.chunks)
       .where(eq(active.schema.chunks.sourceId, slaSource.id));
     expect(restoredChunks).toHaveLength(restoredSource?.chunkCount ?? 0);
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+
+  it("seeds one Demo MCP key, stores only prefix and hash, verifies it, and never reprints plaintext", async () => {
+    const active = requireContext();
+
+    const firstResult = await active.seed.seedDatabase();
+
+    expect(firstResult.mcpKey).toMatch(API_KEY_PATTERN);
+    const firstKey = firstResult.mcpKey;
+    if (!firstKey) {
+      throw new Error("Expected a demo MCP key on first seed");
+    }
+
+    const keyRows = await active.db
+      .select()
+      .from(active.schema.apiKeys)
+      .where(eq(active.schema.apiKeys.workspaceId, firstResult.workspaceId));
+    expect(keyRows).toHaveLength(1);
+    const row = keyRows[0];
+    expect(row).toBeDefined();
+    if (!row) {
+      throw new Error("Demo MCP key row is missing");
+    }
+    expect(row).toMatchObject({
+      workspaceId: firstResult.workspaceId,
+      name: DEMO_MCP_KEY_NAME,
+      keyPrefix: firstKey.slice(0, 12),
+      keyHash: active.keys.hashApiKey(firstKey),
+      lastUsedAt: null,
+      revokedAt: null,
+    });
+    expect(row.keyHash).toHaveLength(64);
+    for (const value of Object.values(row)) {
+      if (typeof value === "string") {
+        expect(value).not.toContain(firstKey);
+      }
+    }
+
+    const secondResult = await active.seed.seedDatabase();
+    expect(secondResult.mcpKey).toBeNull();
+
+    const rowsAfterSecondSeed = await active.db
+      .select()
+      .from(active.schema.apiKeys)
+      .where(eq(active.schema.apiKeys.workspaceId, firstResult.workspaceId));
+    expect(rowsAfterSecondSeed).toHaveLength(1);
+    expect(rowsAfterSecondSeed[0]?.id).toBe(row.id);
+    expect(rowsAfterSecondSeed[0]?.keyHash).toBe(row.keyHash);
+
+    await expect(active.keys.verifyMcpApiKey(firstKey)).resolves.toBe(
+      firstResult.workspaceId,
+    );
+    const [usedRow] = await active.db
+      .select()
+      .from(active.schema.apiKeys)
+      .where(eq(active.schema.apiKeys.id, row.id))
+      .limit(1);
+    expect(usedRow?.lastUsedAt).toBeInstanceOf(Date);
     expect(globalThis.fetch).not.toHaveBeenCalled();
   });
 });
