@@ -39,14 +39,14 @@ export const ChatMain = (): React.ReactNode => {
           </div>
           <Composer />
         </>
-      ) : conversationQuery.isLoading ? (
+      ) : conversationQuery.isLoading && !data ? (
         <div
           role="status"
           className="flex flex-1 items-center justify-center rounded-xl border border-dashed p-8 text-sm text-muted-foreground"
         >
           Loading conversation...
         </div>
-      ) : conversationQuery.isError || !data ? (
+      ) : !data ? (
         <div
           role="alert"
           className="flex flex-1 flex-col items-center justify-center gap-3 rounded-xl border border-destructive/30 bg-destructive/5 p-8 text-center"
@@ -78,6 +78,27 @@ export const ChatMain = (): React.ReactNode => {
         </div>
       ) : (
         <>
+          {conversationQuery.isError ? (
+            <div
+              role="alert"
+              className="flex flex-col gap-2 rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive sm:flex-row sm:items-center sm:justify-between"
+            >
+              <p className="min-w-0">
+                Couldn&apos;t refresh this conversation. Showing the last loaded
+                messages.
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                className="min-h-11 shrink-0 px-4"
+                onClick={(): void => {
+                  void conversationQuery.refetch();
+                }}
+              >
+                Try again
+              </Button>
+            </div>
+          ) : null}
           {messages.length === 0 ? (
             <div className="flex flex-1 items-center justify-center rounded-xl border border-dashed p-8 text-sm text-muted-foreground">
               No messages yet

@@ -1,5 +1,5 @@
-import type { ReactNode } from "react";
-import { createContext, useContext } from "react";
+import type { Dispatch, ReactNode, SetStateAction } from "react";
+import { createContext, useContext, useState } from "react";
 
 import {
   useMutation,
@@ -16,9 +16,12 @@ import { orpc } from "@/orpc/client";
 import type {
   ConversationDetail,
   ConversationListItem,
+  DeleteConversationInput,
   SendMessageResult,
   SendMessageVariables,
 } from "../types";
+
+export type ChatAction = null | "delete";
 
 export interface ChatContextType {
   conversationId?: string;
@@ -29,9 +32,24 @@ export interface ChatContextType {
     Error,
     SendMessageVariables
   >;
+  action: ChatAction;
+  setAction: Dispatch<SetStateAction<ChatAction>>;
+  selectedConversation: ConversationListItem | null;
+  setSelectedConversation: Dispatch<
+    SetStateAction<ConversationListItem | null>
+  >;
+  deleteMutation: UseMutationResult<
+    { success: boolean },
+    Error,
+    DeleteConversationInput
+  >;
 }
 
 const ChatContext = createContext<ChatContextType | null>(null);
+
+const getErrorMessage = (error: unknown, fallback: string): string => {
+  return error instanceof Error && error.message ? error.message : fallback;
+};
 
 export interface ChatContextProviderProps {
   conversationId?: string;
@@ -42,6 +60,10 @@ export const ChatContextProvider = ({
   conversationId,
   children,
 }: ChatContextProviderProps): React.ReactNode => {
+  const [action, setAction] = useState<ChatAction>(null);
+  const [selectedConversation, setSelectedConversation] =
+    useState<ConversationListItem | null>(null);
+
   const queryClient = useQueryClient();
   const navigate = useNavigate();
 
@@ -56,13 +78,16 @@ export const ChatContextProvider = ({
 
   const sendMutation = useMutation(
     orpc.message.send.mutationOptions({
-      onSuccess: (data): void => {
+      onSuccess: async (data): Promise<void> => {
         void queryClient.invalidateQueries({
           queryKey: orpc.conversation.list.key(),
         });
 
         const detailOptions = orpc.conversation.get.queryOptions({
           input: { id: data.conversation.id },
+        });
+        await queryClient.cancelQueries({
+          queryKey: detailOptions.queryKey,
         });
         queryClient.setQueryData<ConversationDetail>(
           detailOptions.queryKey,
@@ -83,7 +108,29 @@ export const ChatContextProvider = ({
         }
       },
       onError: (error): void => {
-        toast.error(error.message || "Failed to send message");
+        toast.error(getErrorMessage(error, "Failed to send message"));
+      },
+    }),
+  );
+
+  const deleteMutation = useMutation(
+    orpc.conversation.delete.mutationOptions({
+      onSuccess: (_data, variables): void => {
+        toast.success("Conversation deleted");
+        setAction(null);
+        setSelectedConversation(null);
+        queryClient.removeQueries({
+          queryKey: orpc.conversation.get.key(),
+        });
+        void queryClient.invalidateQueries({
+          queryKey: orpc.conversation.list.key(),
+        });
+        if (conversationId === variables.id) {
+          void navigate({ to: "/chat", replace: true });
+        }
+      },
+      onError: (error): void => {
+        toast.error(getErrorMessage(error, "Failed to delete conversation"));
       },
     }),
   );
@@ -95,6 +142,11 @@ export const ChatContextProvider = ({
         conversationsQuery,
         conversationQuery,
         sendMutation,
+        action,
+        setAction,
+        selectedConversation,
+        setSelectedConversation,
+        deleteMutation,
       }}
     >
       {children}

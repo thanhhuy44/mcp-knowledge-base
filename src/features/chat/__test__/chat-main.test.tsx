@@ -130,6 +130,31 @@ describe("ChatMain", () => {
     expect(screen.queryByLabelText("Message")).not.toBeInTheDocument();
   });
 
+  it("keeps cached messages visible with a degraded alert when refresh fails", async () => {
+    const user = userEvent.setup();
+    const refetch = vi.fn();
+    mockChatContext({
+      conversationId: "11111111-1111-4111-8111-111111111111",
+      conversationQuery: createConversationQuery({
+        data: createConversationDetail(),
+        isError: true,
+        error: new Error("Temporary failure"),
+        refetch,
+      }),
+    });
+
+    render(<ChatMain />);
+
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Couldn't refresh this conversation",
+    );
+    expect(screen.getByRole("list", { name: "Messages" })).toBeInTheDocument();
+    expect(screen.getByText(userMessageFixture.content)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(refetch).toHaveBeenCalledTimes(1);
+  });
+
   it("renders loaded messages with plain user text, safe assistant markdown, and citation cards", () => {
     mockChatContext({
       conversationId: "11111111-1111-4111-8111-111111111111",

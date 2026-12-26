@@ -7,6 +7,7 @@ import type {
   ChatMessage,
   ConversationDetail,
   ConversationListItem,
+  DeleteConversationInput,
   SendMessageResult,
   SendMessageVariables,
 } from "../types";
@@ -153,6 +154,26 @@ export const createSendMutation = (
   >;
 };
 
+export const createDeleteMutation = (
+  overrides: {
+    mutate?: ReturnType<typeof vi.fn>;
+    isPending?: boolean;
+    isError?: boolean;
+    error?: Error | null;
+  } = {},
+): UseMutationResult<{ success: boolean }, Error, DeleteConversationInput> => {
+  return {
+    mutate: overrides.mutate ?? vi.fn(),
+    isPending: overrides.isPending ?? false,
+    isError: overrides.isError ?? false,
+    error: overrides.error ?? null,
+  } as unknown as UseMutationResult<
+    { success: boolean },
+    Error,
+    DeleteConversationInput
+  >;
+};
+
 export const createChatContextValue = (
   overrides: Partial<ChatContextType> = {},
 ): ChatContextType => {
@@ -161,6 +182,11 @@ export const createChatContextValue = (
     conversationsQuery: createConversationsQuery(),
     conversationQuery: createConversationQuery(),
     sendMutation: createSendMutation(),
+    action: null,
+    setAction: vi.fn(),
+    selectedConversation: null,
+    setSelectedConversation: vi.fn(),
+    deleteMutation: createDeleteMutation(),
     ...overrides,
   };
 };

@@ -79,6 +79,24 @@ describe("ChatPageContent", () => {
     expect(screen.getByLabelText("Message")).toBeInTheDocument();
   });
 
+  it("renders the delete confirmation modal when action is delete with a selected conversation", () => {
+    mockChatContext({
+      action: "delete",
+      selectedConversation: {
+        id: "11111111-1111-4111-8111-111111111111",
+        title: "Refund window",
+        createdAt: new Date("2026-01-15T10:00:00.000Z"),
+        updatedAt: new Date("2026-01-15T10:05:00.000Z"),
+      },
+    });
+
+    render(<ChatPageContent />);
+
+    expect(
+      screen.getByRole("dialog", { name: "Delete conversation?" }),
+    ).toHaveTextContent("Refund window");
+  });
+
   it("renders sidebar and conversation thread for a conversation route", () => {
     const conversationId = "11111111-1111-4111-8111-111111111111";
     mockChatContext({

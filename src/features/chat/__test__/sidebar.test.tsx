@@ -120,7 +120,34 @@ describe("ChatSidebar", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("renders conversation links with the active conversation marked and no delete controls", () => {
+  it("renders a degraded error alert while keeping cached conversations visible", async () => {
+    const user = userEvent.setup();
+    const refetch = vi.fn();
+    const cached = createConversationListItem({ title: "Cached conversation" });
+    mockChatContext({
+      conversationsQuery: createConversationsQuery({
+        data: [cached],
+        isError: true,
+        error: new Error("Refresh failed"),
+        refetch,
+      }),
+    });
+
+    render(<ChatSidebar />);
+
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Couldn't refresh conversations",
+    );
+    expect(
+      screen.getByRole("link", { name: "Cached conversation" }),
+    ).toHaveAttribute("href", `/chat/${cached.id}`);
+
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(refetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders conversation links with active state and delete controls that open confirmation", async () => {
+    const user = userEvent.setup();
     const active = createConversationListItem({
       id: "77777777-7777-4777-8777-777777777777",
       title: "Refund window",
@@ -130,7 +157,7 @@ describe("ChatSidebar", () => {
       title:
         "API rate limits for integrations with a very long title that truncates",
     });
-    mockChatContext({
+    const context = mockChatContext({
       conversationId: active.id,
       conversationsQuery: createConversationsQuery({
         data: [active, older],
@@ -156,8 +183,14 @@ describe("ChatSidebar", () => {
       "href",
       "/chat",
     );
+
+    await user.click(
+      screen.getByRole("button", { name: `Delete ${older.title}` }),
+    );
+    expect(context.setSelectedConversation).toHaveBeenCalledWith(older);
+    expect(context.setAction).toHaveBeenCalledWith("delete");
     expect(
-      screen.queryByRole("button", { name: /delete/i }),
-    ).not.toBeInTheDocument();
+      screen.getByRole("button", { name: `Delete ${active.title}` }),
+    ).toBeInTheDocument();
   });
 });

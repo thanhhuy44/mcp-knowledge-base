@@ -15,6 +15,9 @@ export type ChatMessage = ConversationDetail["messages"][number];
 export type SendMessageResult = Awaited<
   ReturnType<MessageRouterClient["send"]>
 >;
+export type DeleteConversationInput = Parameters<
+  ConversationRouterClient["delete"]
+>[0];
 export type ChatCitation = ChatMessage["citations"][number];
 
 export interface SendMessageVariables {

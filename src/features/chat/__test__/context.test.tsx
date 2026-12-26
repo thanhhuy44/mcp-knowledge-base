@@ -50,6 +50,11 @@ const mocks = vi.hoisted(() => {
         });
       },
     ),
+    deleteMutationFn: vi.fn(
+      async (_variables: { id: string }): Promise<{ success: boolean }> => ({
+        success: true,
+      }),
+    ),
   };
 });
 
@@ -93,6 +98,13 @@ vi.mock("@/orpc/client", () => ({
           queryFn: mocks.detailQueryFn,
           enabled,
         }),
+        key: () => ["conversation", "get"],
+      },
+      delete: {
+        mutationOptions: (callbacks: Record<string, unknown>) => ({
+          mutationFn: mocks.deleteMutationFn,
+          ...callbacks,
+        }),
       },
     },
     message: {
@@ -112,6 +124,11 @@ const ContextProbe = (): React.ReactNode => {
     conversationsQuery,
     conversationQuery,
     sendMutation,
+    action,
+    setAction,
+    selectedConversation,
+    setSelectedConversation,
+    deleteMutation,
   } = useChatContext();
 
   return (
@@ -120,6 +137,8 @@ const ContextProbe = (): React.ReactNode => {
       <p data-testid="conversations-status">{conversationsQuery.status}</p>
       <p data-testid="conversation-status">{conversationQuery.status}</p>
       <p data-testid="send-status">{sendMutation.status}</p>
+      <p data-testid="action">{action ?? "null"}</p>
+      <p data-testid="selected">{selectedConversation?.title ?? "none"}</p>
       <button
         type="button"
         onClick={(): void => {
@@ -139,6 +158,33 @@ const ContextProbe = (): React.ReactNode => {
       >
         Send existing
       </button>
+      <button
+        type="button"
+        onClick={(): void => {
+          setSelectedConversation(conversationListItemFixture);
+          setAction("delete");
+        }}
+      >
+        Open delete
+      </button>
+      <button
+        type="button"
+        onClick={(): void => {
+          deleteMutation.mutate({ id: conversationListItemFixture.id });
+        }}
+      >
+        Delete active
+      </button>
+      <button
+        type="button"
+        onClick={(): void => {
+          deleteMutation.mutate({
+            id: "88888888-8888-4888-8888-888888888888",
+          });
+        }}
+      >
+        Delete other
+      </button>
     </div>
   );
 };
@@ -149,6 +195,7 @@ const renderContext = (
 ): {
   queryClient: QueryClient;
   invalidateSpy: ReturnType<typeof vi.spyOn>;
+  removeSpy: ReturnType<typeof vi.spyOn>;
 } => {
   mocks.listDataState.value = [conversationListItemFixture];
   mocks.detailDataState.value = seedDetail ?? conversationDetailFixture;
@@ -176,6 +223,7 @@ const renderContext = (
   }
 
   const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
+  const removeSpy = vi.spyOn(queryClient, "removeQueries");
 
   render(
     <QueryClientProvider client={queryClient}>
@@ -185,7 +233,7 @@ const renderContext = (
     </QueryClientProvider>,
   );
 
-  return { queryClient, invalidateSpy };
+  return { queryClient, invalidateSpy, removeSpy };
 };
 
 afterEach(() => {
@@ -353,5 +401,78 @@ describe("ChatContextProvider", () => {
     await waitFor(() => {
       expect(toast.error).toHaveBeenCalledWith("Failed to send message");
     });
+  });
+
+  it("deletes the active conversation, closes modal state, clears detail cache, invalidates list, and navigates to /chat", async () => {
+    const user = userEvent.setup();
+    const activeId = conversationListItemFixture.id;
+    const { invalidateSpy, removeSpy } = renderContext(activeId);
+    await waitFor(() => {
+      expect(screen.getByTestId("conversation-status")).toHaveTextContent(
+        "success",
+      );
+    });
+
+    await user.click(screen.getByRole("button", { name: "Open delete" }));
+    expect(screen.getByTestId("action")).toHaveTextContent("delete");
+    expect(screen.getByTestId("selected")).toHaveTextContent("Refund window");
+
+    await user.click(screen.getByRole("button", { name: "Delete active" }));
+
+    await waitFor(() => {
+      expect(mocks.deleteMutationFn).toHaveBeenCalledTimes(1);
+    });
+    expect(mocks.deleteMutationFn.mock.calls[0]?.[0]).toEqual({
+      id: activeId,
+    });
+    await waitFor(() => {
+      expect(mocks.mockNavigate).toHaveBeenCalledWith({
+        to: "/chat",
+        replace: true,
+      });
+    });
+    expect(toast.success).toHaveBeenCalledWith("Conversation deleted");
+    expect(screen.getByTestId("action")).toHaveTextContent("null");
+    expect(screen.getByTestId("selected")).toHaveTextContent("none");
+    expect(removeSpy).toHaveBeenCalledWith({
+      queryKey: ["conversation", "get"],
+    });
+    expect(invalidateSpy).toHaveBeenCalledWith({
+      queryKey: ["conversation", "list"],
+    });
+  });
+
+  it("deletes another conversation without navigating away and reports delete errors without closing state", async () => {
+    const user = userEvent.setup();
+    const { invalidateSpy, removeSpy } = renderContext(undefined);
+
+    await user.click(screen.getByRole("button", { name: "Open delete" }));
+    await user.click(screen.getByRole("button", { name: "Delete other" }));
+    await waitFor(() => {
+      expect(mocks.deleteMutationFn).toHaveBeenCalledTimes(1);
+    });
+    expect(mocks.deleteMutationFn.mock.calls[0]?.[0]).toEqual({
+      id: "88888888-8888-4888-8888-888888888888",
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId("action")).toHaveTextContent("null");
+    });
+    expect(mocks.mockNavigate).not.toHaveBeenCalled();
+    expect(removeSpy).toHaveBeenCalledWith({
+      queryKey: ["conversation", "get"],
+    });
+    expect(invalidateSpy).toHaveBeenCalledWith({
+      queryKey: ["conversation", "list"],
+    });
+    expect(toast.success).toHaveBeenCalledWith("Conversation deleted");
+
+    mocks.deleteMutationFn.mockRejectedValueOnce(new Error("Delete failed"));
+    await user.click(screen.getByRole("button", { name: "Open delete" }));
+    await user.click(screen.getByRole("button", { name: "Delete active" }));
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledWith("Delete failed");
+    });
+    expect(screen.getByTestId("action")).toHaveTextContent("delete");
+    expect(screen.getByTestId("selected")).toHaveTextContent("Refund window");
   });
 });
