@@ -27,6 +27,18 @@ const mocks = vi.hoisted(() => {
       }),
     ),
     createMutationFn: vi.fn(),
+    uploadMutationFn: vi.fn(),
+    urlMutationFn: vi.fn(),
+    retryMutationFn: vi.fn(),
+    lastListOptions: {
+      value: undefined as
+        | {
+            refetchInterval?: (query: {
+              state: { data?: SourceListResponse };
+            }) => unknown;
+          }
+        | undefined,
+    },
   };
 });
 
@@ -50,15 +62,41 @@ vi.mock("@/orpc/client", () => ({
   orpc: {
     source: {
       list: {
-        queryOptions: ({ input }: { input: unknown }) => ({
-          queryKey: ["source", "list", input],
-          queryFn: async () => mocks.listDataState.value,
-        }),
+        queryOptions: (options: {
+          input: unknown;
+          refetchInterval?: (query: {
+            state: { data?: SourceListResponse };
+          }) => unknown;
+        }) => {
+          mocks.lastListOptions.value = options;
+          return {
+            queryKey: ["source", "list", options.input],
+            queryFn: async () => mocks.listDataState.value,
+          };
+        },
         key: () => ["source", "list"],
       },
       createPaste: {
         mutationOptions: (callbacks: Record<string, unknown>) => ({
           mutationFn: mocks.createMutationFn,
+          ...callbacks,
+        }),
+      },
+      createUpload: {
+        mutationOptions: (callbacks: Record<string, unknown>) => ({
+          mutationFn: mocks.uploadMutationFn,
+          ...callbacks,
+        }),
+      },
+      createUrl: {
+        mutationOptions: (callbacks: Record<string, unknown>) => ({
+          mutationFn: mocks.urlMutationFn,
+          ...callbacks,
+        }),
+      },
+      retry: {
+        mutationOptions: (callbacks: Record<string, unknown>) => ({
+          mutationFn: mocks.retryMutationFn,
           ...callbacks,
         }),
       },
@@ -81,8 +119,56 @@ const ContextProbe = (): React.ReactNode => {
   return (
     <div>
       <p data-testid="filter-reset-key">{context.filterResetKey}</p>
+      <p data-testid="action">{context.action ?? "null"}</p>
+      <p data-testid="selected">{context.selectedSource?.title ?? "none"}</p>
       <button type="button" onClick={context.clearFilters}>
         Clear filters
+      </button>
+      <button
+        type="button"
+        onClick={(): void => {
+          context.setAction("create");
+        }}
+      >
+        Set create
+      </button>
+      <button
+        type="button"
+        onClick={(): void => {
+          context.setSelectedSource(sourceListItemFixture);
+        }}
+      >
+        Select source
+      </button>
+      <button
+        type="button"
+        onClick={(): void => {
+          context.createUploadMutation.mutate({
+            fileName: "handbook.md",
+            mimeType: "text/markdown",
+            fileBase64: "",
+          });
+        }}
+      >
+        Upload source
+      </button>
+      <button
+        type="button"
+        onClick={(): void => {
+          context.createUrlMutation.mutate({
+            url: "https://example.com/handbook",
+          });
+        }}
+      >
+        URL source
+      </button>
+      <button
+        type="button"
+        onClick={(): void => {
+          context.retryMutation.mutate({ id: sourceListItemFixture.id });
+        }}
+      >
+        Retry source
       </button>
       <button
         type="button"
@@ -235,6 +321,109 @@ describe("SourceContextProvider", () => {
       status: undefined,
       kind: undefined,
       q: undefined,
+    });
+  });
+
+  it("polls the source list every 2s only while a source is pending or processing", () => {
+    renderContext(
+      { page: 1 },
+      { data: [], pagination: { page: 1, limit: 10, total: 0 } },
+    );
+    const refetchInterval = mocks.lastListOptions.value?.refetchInterval;
+    expect(refetchInterval).toBeTypeOf("function");
+
+    const dataFor = (
+      status: "pending" | "processing" | "ready" | "failed",
+    ) => ({
+      data: [createSourceListItem({ status })],
+      pagination: { page: 1, limit: 10, total: 1 },
+    });
+    expect(refetchInterval?.({ state: { data: dataFor("pending") } })).toBe(
+      2000,
+    );
+    expect(refetchInterval?.({ state: { data: dataFor("processing") } })).toBe(
+      2000,
+    );
+    expect(refetchInterval?.({ state: { data: dataFor("ready") } })).toBe(
+      false,
+    );
+    expect(refetchInterval?.({ state: { data: dataFor("failed") } })).toBe(
+      false,
+    );
+    expect(refetchInterval?.({ state: { data: undefined } })).toBe(false);
+  });
+
+  it("handles createUpload and createUrl success like createPaste", async () => {
+    const user = userEvent.setup();
+    mocks.uploadMutationFn.mockResolvedValue(sourceListItemFixture);
+    mocks.urlMutationFn.mockResolvedValue(sourceListItemFixture);
+    const { invalidateSpy } = renderContext(
+      { page: 1 },
+      { data: [], pagination: { page: 1, limit: 10, total: 0 } },
+    );
+
+    await user.click(screen.getByRole("button", { name: "Set create" }));
+    await user.click(screen.getByRole("button", { name: "Select source" }));
+    await user.click(screen.getByRole("button", { name: "Upload source" }));
+    await waitFor(() => {
+      expect(mocks.uploadMutationFn).toHaveBeenCalledTimes(1);
+    });
+    expect(mocks.uploadMutationFn.mock.calls[0]?.[0]).toEqual({
+      fileName: "handbook.md",
+      mimeType: "text/markdown",
+      fileBase64: "",
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId("action")).toHaveTextContent("null");
+    });
+    expect(screen.getByTestId("selected")).toHaveTextContent("none");
+    expect(invalidateSpy).toHaveBeenCalledWith({
+      queryKey: ["source", "list"],
+    });
+    expect(toast.success).toHaveBeenCalledWith("Source added");
+
+    await user.click(screen.getByRole("button", { name: "Set create" }));
+    await user.click(screen.getByRole("button", { name: "Select source" }));
+    await user.click(screen.getByRole("button", { name: "URL source" }));
+    await waitFor(() => {
+      expect(mocks.urlMutationFn).toHaveBeenCalledTimes(1);
+    });
+    expect(mocks.urlMutationFn.mock.calls[0]?.[0]).toEqual({
+      url: "https://example.com/handbook",
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId("action")).toHaveTextContent("null");
+    });
+    expect(screen.getByTestId("selected")).toHaveTextContent("none");
+  });
+
+  it("retries a source, invalidates list and detail queries, and reports errors", async () => {
+    const user = userEvent.setup();
+    mocks.retryMutationFn.mockResolvedValue(sourceListItemFixture);
+    const { invalidateSpy } = renderContext(
+      { page: 1 },
+      { data: [], pagination: { page: 1, limit: 10, total: 0 } },
+    );
+
+    await user.click(screen.getByRole("button", { name: "Retry source" }));
+    await waitFor(() => {
+      expect(mocks.retryMutationFn).toHaveBeenCalledTimes(1);
+    });
+    expect(mocks.retryMutationFn.mock.calls[0]?.[0]).toEqual({
+      id: sourceListItemFixture.id,
+    });
+    expect(invalidateSpy).toHaveBeenCalledWith({
+      queryKey: ["source", "list"],
+    });
+    expect(invalidateSpy).toHaveBeenCalledWith({
+      queryKey: ["source", "get"],
+    });
+    expect(toast.success).toHaveBeenCalledWith("Retry queued");
+
+    mocks.retryMutationFn.mockRejectedValue(new Error("Not retryable"));
+    await user.click(screen.getByRole("button", { name: "Retry source" }));
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledWith("Not retryable");
     });
   });
 });

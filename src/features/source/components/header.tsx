@@ -17,8 +17,8 @@ export const SourceHeader = (): React.ReactNode => {
       <div className="space-y-1">
         <h1 className="text-2xl font-semibold tracking-tight">Sources</h1>
         <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
-          Add workspace documents and inspect how they are extracted, chunked
-          and embedded. Pasted text is processed in the background.
+          Add PDF, Markdown, or TXT files, paste text, or fetch a single web
+          page. Sources are extracted, chunked and embedded in the background.
         </p>
       </div>
       <Button

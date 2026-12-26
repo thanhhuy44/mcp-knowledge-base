@@ -4,6 +4,9 @@ import { vi } from "vitest";
 import type { SourceContextType } from "../context";
 import type { SourceDetailContextType } from "../context/detail";
 import type {
+  CreateUploadInput,
+  CreateUrlInput,
+  RetrySourceInput,
   SourceDetail,
   SourceDetailChunk,
   SourceListItem,
@@ -125,6 +128,12 @@ export const createSourceContextValue = (
     searchParams: { page: 1 },
     listQuery: createListQuery(),
     createPasteMutation: createMutationFixture(),
+    createUploadMutation: createMutationFixture<
+      SourceListItem,
+      CreateUploadInput
+    >(),
+    createUrlMutation: createMutationFixture<SourceListItem, CreateUrlInput>(),
+    retryMutation: createMutationFixture<SourceListItem, RetrySourceInput>(),
     deleteMutation: createMutationFixture(),
     setPage: vi.fn(),
     updateFilters: vi.fn(),
@@ -139,6 +148,7 @@ export const createSourceDetailContextValue = (
 ): SourceDetailContextType => {
   return {
     detailQuery: createDetailQuery(),
+    retryMutation: createMutationFixture<SourceListItem, RetrySourceInput>(),
     ...overrides,
   };
 };

@@ -1,10 +1,12 @@
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { SourceDetailOverview } from "../components/detail-overview";
 import * as DetailContext from "../context/detail";
 import {
   createDetailQuery,
+  createMutationFixture,
   createSourceDetail,
   createSourceDetailContextValue,
 } from "./fixtures";
@@ -22,10 +24,13 @@ afterEach(() => {
 });
 
 describe("SourceDetailOverview", () => {
-  it("renders metadata, failure state and raw text preview", () => {
-    mockDetailContext({
+  it("renders metadata, failure state and raw text preview", async () => {
+    const user = userEvent.setup();
+    const retryMutate = vi.fn();
+    const context = mockDetailContext({
       detailQuery: createDetailQuery({
         data: createSourceDetail({
+          status: "failed",
           error: "Ingestion failed safely",
           rawTextPreview: "Preview text",
           rawTextTruncated: false,
@@ -36,6 +41,7 @@ describe("SourceDetailOverview", () => {
           readyAt: new Date("2026-01-17T09:00:00.000Z"),
         }),
       }),
+      retryMutation: createMutationFixture({ mutate: retryMutate }),
     });
 
     render(<SourceDetailOverview />);
@@ -51,6 +57,13 @@ describe("SourceDetailOverview", () => {
     expect(screen.getByText("mock")).toBeInTheDocument();
     expect(screen.getByText("mock-hash-v1")).toBeInTheDocument();
 
+    const retryButton = screen.getByRole("button", { name: "Retry source" });
+    expect(retryButton).toBeEnabled();
+    await user.click(retryButton);
+    expect(retryMutate).toHaveBeenCalledWith({
+      id: context.detailQuery.data?.id,
+    });
+
     expect(
       screen.getByRole("heading", { name: "Source text", level: 2 }),
     ).toBeInTheDocument();
@@ -58,6 +71,22 @@ describe("SourceDetailOverview", () => {
     expect(
       screen.queryByText(/first 5,000 characters/i),
     ).not.toBeInTheDocument();
+  });
+
+  it("disables the retry button while a retry is pending", () => {
+    mockDetailContext({
+      detailQuery: createDetailQuery({
+        data: createSourceDetail({
+          status: "failed",
+          error: "Still failing",
+        }),
+      }),
+      retryMutation: createMutationFixture({ isPending: true }),
+    });
+
+    render(<SourceDetailOverview />);
+
+    expect(screen.getByRole("button", { name: "Retrying..." })).toBeDisabled();
   });
 
   it("shows the truncated preview note when raw text is longer than the preview", () => {

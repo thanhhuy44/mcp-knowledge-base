@@ -21,7 +21,10 @@ import {
 } from "../search";
 import type {
   CreatePasteInput,
+  CreateUploadInput,
+  CreateUrlInput,
   DeleteSourceInput,
+  RetrySourceInput,
   SourceListItem,
   SourceListResponse,
 } from "../types";
@@ -46,6 +49,13 @@ export interface SourceContextType {
     Error,
     CreatePasteInput
   >;
+  createUploadMutation: UseMutationResult<
+    SourceListItem,
+    Error,
+    CreateUploadInput
+  >;
+  createUrlMutation: UseMutationResult<SourceListItem, Error, CreateUrlInput>;
+  retryMutation: UseMutationResult<SourceListItem, Error, RetrySourceInput>;
   deleteMutation: UseMutationResult<
     { success: boolean },
     Error,
@@ -58,6 +68,10 @@ export interface SourceContextType {
 }
 
 const SourceContext = createContext<SourceContextType | null>(null);
+
+const getErrorMessage = (error: unknown, fallback: string): string => {
+  return error instanceof Error && error.message ? error.message : fallback;
+};
 
 export interface SourceContextProviderProps {
   children: ReactNode;
@@ -79,21 +93,64 @@ export const SourceContextProvider = ({
   const listQuery = useQuery(
     orpc.source.list.queryOptions({
       input: toSourceListInput(searchParams),
+      refetchInterval: (query): number | false => {
+        const items = query.state.data?.data ?? [];
+        return items.some(
+          (item) => item.status === "pending" || item.status === "processing",
+        )
+          ? 2000
+          : false;
+      },
     }),
   );
 
+  const handleCreateSuccess = (): void => {
+    toast.success("Source added");
+    setAction(null);
+    setSelectedSource(null);
+    void queryClient.invalidateQueries({
+      queryKey: orpc.source.list.key(),
+    });
+  };
+
+  const handleCreateError = (error: Error): void => {
+    toast.error(getErrorMessage(error, "Failed to add source"));
+  };
+
   const createPasteMutation = useMutation(
     orpc.source.createPaste.mutationOptions({
+      onSuccess: handleCreateSuccess,
+      onError: handleCreateError,
+    }),
+  );
+
+  const createUploadMutation = useMutation(
+    orpc.source.createUpload.mutationOptions({
+      onSuccess: handleCreateSuccess,
+      onError: handleCreateError,
+    }),
+  );
+
+  const createUrlMutation = useMutation(
+    orpc.source.createUrl.mutationOptions({
+      onSuccess: handleCreateSuccess,
+      onError: handleCreateError,
+    }),
+  );
+
+  const retryMutation = useMutation(
+    orpc.source.retry.mutationOptions({
       onSuccess: (): void => {
-        toast.success("Source added");
-        setAction(null);
-        setSelectedSource(null);
+        toast.success("Retry queued");
         void queryClient.invalidateQueries({
           queryKey: orpc.source.list.key(),
         });
+        void queryClient.invalidateQueries({
+          queryKey: orpc.source.get.key(),
+        });
       },
       onError: (error): void => {
-        toast.error(error.message || "Failed to add source");
+        toast.error(getErrorMessage(error, "Failed to retry source"));
       },
     }),
   );
@@ -127,7 +184,7 @@ export const SourceContextProvider = ({
         });
       },
       onError: (error): void => {
-        toast.error(error.message || "Failed to delete source");
+        toast.error(getErrorMessage(error, "Failed to delete source"));
       },
     }),
   );
@@ -167,6 +224,9 @@ export const SourceContextProvider = ({
         searchParams,
         listQuery,
         createPasteMutation,
+        createUploadMutation,
+        createUrlMutation,
+        retryMutation,
         deleteMutation,
         setPage,
         updateFilters,

@@ -22,18 +22,207 @@ afterEach(() => {
 });
 
 describe("AddSourceModal", () => {
-  it("renders only the Paste form when action is create", () => {
+  it("renders Upload, Paste, and URL tabs with Paste active and its form visible", () => {
     mockAddSourceContext();
 
     render(<AddSourceModal />);
 
     const dialog = screen.getByRole("dialog", { name: "Add source" });
     expect(dialog).toBeInTheDocument();
+    const tabs = screen.getAllByRole("tab");
+    expect(tabs.map((tab) => tab.textContent)).toEqual([
+      "Upload",
+      "Paste",
+      "URL",
+    ]);
+    expect(screen.getByRole("tab", { name: "Paste" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(screen.getByRole("tab", { name: "Upload" })).toHaveAttribute(
+      "aria-selected",
+      "false",
+    );
     expect(screen.getByLabelText("Title")).toBeInTheDocument();
     expect(screen.getByLabelText("Text")).toBeInTheDocument();
-    expect(screen.queryByRole("tab")).not.toBeInTheDocument();
-    expect(screen.queryByText("Upload")).not.toBeInTheDocument();
-    expect(screen.queryByText("URL")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("File")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("URL")).not.toBeInTheDocument();
+  });
+
+  it("switches between Upload and URL tab panels", async () => {
+    const user = userEvent.setup();
+    mockAddSourceContext();
+
+    render(<AddSourceModal />);
+
+    await user.click(screen.getByRole("tab", { name: "Upload" }));
+    expect(screen.getByRole("tab", { name: "Upload" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    const fileInput = screen.getByLabelText("File");
+    expect(fileInput).toHaveAttribute("type", "file");
+    expect(fileInput).toHaveAttribute(
+      "accept",
+      ".pdf,.md,.txt,application/pdf,text/plain,text/markdown",
+    );
+    expect(screen.queryByLabelText("Title")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Text")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("tab", { name: "URL" }));
+    expect(screen.getByRole("tab", { name: "URL" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(screen.getByRole("textbox", { name: "URL" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("textbox", { name: "Title (optional)" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByLabelText("File")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Text")).not.toBeInTheDocument();
+  });
+
+  it("validates upload files client-side and submits base64 content", async () => {
+    const user = userEvent.setup({ applyAccept: false });
+    const mutate = vi.fn();
+    mockAddSourceContext({
+      createUploadMutation: createMutationFixture({ mutate }),
+    });
+
+    render(<AddSourceModal />);
+    await user.click(screen.getByRole("tab", { name: "Upload" }));
+
+    await user.click(screen.getByRole("button", { name: "Add source" }));
+    expect(
+      await screen.findByText("Choose a file to upload."),
+    ).toBeInTheDocument();
+    expect(mutate).not.toHaveBeenCalled();
+
+    const fileInput = screen.getByLabelText("File");
+    await user.upload(
+      fileInput,
+      new File(["unsupported"], "notes.docx", {
+        type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      }),
+    );
+    await user.click(screen.getByRole("button", { name: "Add source" }));
+    expect(
+      await screen.findByText("Only .pdf, .md, and .txt files are supported."),
+    ).toBeInTheDocument();
+    expect(mutate).not.toHaveBeenCalled();
+
+    const largePdf = new File(["small budget"], "large.pdf", {
+      type: "application/pdf",
+      lastModified: 1,
+    });
+    Object.defineProperty(largePdf, "size", {
+      value: 10 * 1024 * 1024 + 1,
+    });
+    await user.upload(fileInput, largePdf);
+    await user.click(screen.getByRole("button", { name: "Add source" }));
+    expect(
+      await screen.findByText("File must be 10 MB or smaller."),
+    ).toBeInTheDocument();
+    expect(mutate).not.toHaveBeenCalled();
+
+    const validFile = new File(["hello uploaded handbook"], "handbook.md", {
+      type: "text/markdown",
+    });
+    await user.upload(fileInput, validFile);
+    await user.click(screen.getByRole("button", { name: "Add source" }));
+
+    await waitFor(() => {
+      expect(mutate).toHaveBeenCalledTimes(1);
+    });
+    const uploadInput = mutate.mock.calls[0]?.[0] as {
+      fileName: string;
+      mimeType: string;
+      fileBase64: string;
+    };
+    expect(uploadInput.fileName).toBe("handbook.md");
+    expect(uploadInput.mimeType).toBe("text/markdown");
+    expect(Buffer.from(uploadInput.fileBase64, "base64").toString("utf8")).toBe(
+      "hello uploaded handbook",
+    );
+  });
+
+  it("validates URL input client-side and submits trimmed URL with optional title", async () => {
+    const user = userEvent.setup();
+    const mutate = vi.fn();
+    mockAddSourceContext({
+      createUrlMutation: createMutationFixture({ mutate }),
+    });
+
+    render(<AddSourceModal />);
+    await user.click(screen.getByRole("tab", { name: "URL" }));
+
+    await user.click(screen.getByRole("button", { name: "Add source" }));
+    expect(await screen.findByText("URL is required")).toBeInTheDocument();
+    expect(mutate).not.toHaveBeenCalled();
+
+    const urlInput = screen.getByRole("textbox", { name: "URL" });
+    await user.type(urlInput, "ftp://example.com/file");
+    await user.click(screen.getByRole("button", { name: "Add source" }));
+    expect(
+      await screen.findByText("Enter a valid http or https URL."),
+    ).toBeInTheDocument();
+    expect(mutate).not.toHaveBeenCalled();
+
+    await user.clear(urlInput);
+    fireEvent.change(urlInput, {
+      target: { value: `https://example.com/${"a".repeat(2100)}` },
+    });
+    await user.click(screen.getByRole("button", { name: "Add source" }));
+    expect(
+      await screen.findByText("URL must be 2048 characters or fewer"),
+    ).toBeInTheDocument();
+
+    await user.clear(urlInput);
+    await user.type(urlInput, "  https://example.com/handbook  ");
+    await user.type(
+      screen.getByRole("textbox", { name: "Title (optional)" }),
+      "  Refund Handbook  ",
+    );
+    await user.click(screen.getByRole("button", { name: "Add source" }));
+
+    await waitFor(() => {
+      expect(mutate).toHaveBeenCalledWith({
+        url: "https://example.com/handbook",
+        title: "Refund Handbook",
+      });
+    });
+  });
+
+  it("submits URL without an optional title and disables tabs while pending", async () => {
+    const user = userEvent.setup();
+    const mutate = vi.fn();
+    mockAddSourceContext({
+      createUrlMutation: createMutationFixture({ mutate }),
+    });
+
+    const { unmount } = render(<AddSourceModal />);
+    await user.click(screen.getByRole("tab", { name: "URL" }));
+    await user.type(
+      screen.getByRole("textbox", { name: "URL" }),
+      "https://example.com/",
+    );
+    await user.click(screen.getByRole("button", { name: "Add source" }));
+    await waitFor(() => {
+      expect(mutate).toHaveBeenCalledTimes(1);
+    });
+    expect(mutate.mock.calls[0]?.[0]).toEqual({
+      url: "https://example.com/",
+    });
+
+    unmount();
+    vi.restoreAllMocks();
+    mockAddSourceContext({
+      createPasteMutation: createMutationFixture({ isPending: true }),
+    });
+    render(<AddSourceModal />);
+    for (const tab of screen.getAllByRole("tab")) {
+      expect(tab).toBeDisabled();
+    }
   });
 
   it("renders nothing when action is not create", () => {

@@ -1,8 +1,10 @@
+import { Button } from "@/components/ui/button";
+
 import { useSourceDetailContext } from "../context/detail";
 import { formatByteSize, formatDate } from "../format";
 
 export const SourceDetailOverview = (): React.ReactNode => {
-  const { detailQuery } = useSourceDetailContext();
+  const { detailQuery, retryMutation } = useSourceDetailContext();
   const source = detailQuery.data;
 
   if (!source) {
@@ -59,12 +61,27 @@ export const SourceDetailOverview = (): React.ReactNode => {
         {source.error ? (
           <div
             role="alert"
-            className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive"
+            className="space-y-3 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive"
           >
-            <p className="font-medium">Processing error</p>
-            <p className="mt-1 break-words whitespace-pre-wrap">
-              {source.error}
-            </p>
+            <div>
+              <p className="font-medium">Processing error</p>
+              <p className="mt-1 break-words whitespace-pre-wrap">
+                {source.error}
+              </p>
+            </div>
+            {source.status === "failed" ? (
+              <Button
+                type="button"
+                variant="outline"
+                className="h-11 px-4"
+                disabled={retryMutation.isPending}
+                onClick={(): void => {
+                  retryMutation.mutate({ id: source.id });
+                }}
+              >
+                {retryMutation.isPending ? "Retrying..." : "Retry source"}
+              </Button>
+            ) : null}
           </div>
         ) : null}
       </section>

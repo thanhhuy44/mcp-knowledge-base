@@ -13,6 +13,11 @@ export type SourceListItem = SourceListResponse["data"][number];
 export type SourceDetail = Awaited<ReturnType<SourceRouterClient["get"]>>;
 export type SourceDetailChunk = SourceDetail["chunks"][number];
 export type CreatePasteInput = Parameters<SourceRouterClient["createPaste"]>[0];
+export type CreateUploadInput = Parameters<
+  SourceRouterClient["createUpload"]
+>[0];
+export type CreateUrlInput = Parameters<SourceRouterClient["createUrl"]>[0];
+export type RetrySourceInput = Parameters<SourceRouterClient["retry"]>[0];
 export type DeleteSourceInput = Parameters<SourceRouterClient["delete"]>[0];
 
 export const SOURCE_STATUS_LABELS: Record<SourceStatus, string> = {

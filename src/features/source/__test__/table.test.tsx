@@ -10,6 +10,7 @@ import * as SourceContext from "../context";
 import { truncateText } from "../format";
 import {
   createListQuery,
+  createMutationFixture,
   createSourceContextValue,
   createSourceListItem,
   sourceListItemFixture,
@@ -171,7 +172,9 @@ describe("SourceTable", () => {
       createdAt: new Date("2026-01-16T12:00:00.000Z"),
       updatedAt: new Date("2026-01-16T12:05:00.000Z"),
     });
+    const retryMutate = vi.fn();
     const mocks = mockTableContext({
+      retryMutation: createMutationFixture({ mutate: retryMutate }),
       listQuery: createListQuery({
         data: {
           data: [readySource, failedSource],
@@ -220,9 +223,39 @@ describe("SourceTable", () => {
     expect(
       within(failedRow).getByText(truncateText(failedError, 120)),
     ).toBeInTheDocument();
+    const retryButton = within(failedRow).getByRole("button", {
+      name: "Retry Old Upload",
+    });
+    expect(retryButton).toBeEnabled();
+    await user.click(retryButton);
+    expect(retryMutate).toHaveBeenCalledWith({ id: failedSource.id });
     expect(
-      within(failedRow).queryByRole("button", { name: /retry/i }),
+      within(readyRow).queryByRole("button", { name: /retry/i }),
     ).not.toBeInTheDocument();
+  });
+
+  it("disables the retry button while a retry is pending", () => {
+    const failedSource = createSourceListItem({
+      id: "55555555-5555-4555-8555-555555555555",
+      title: "Failed Pending",
+      status: "failed",
+      error: "Provider failed",
+    });
+    mockTableContext({
+      listQuery: createListQuery({
+        data: {
+          data: [failedSource],
+          pagination: { page: 1, limit: 10, total: 1 },
+        },
+      }),
+      retryMutation: createMutationFixture({ isPending: true }),
+    });
+
+    render(<SourceTable />);
+
+    expect(
+      screen.getByRole("button", { name: "Retry Failed Pending" }),
+    ).toBeDisabled();
   });
 
   it("renders pagination and moves between pages", async () => {

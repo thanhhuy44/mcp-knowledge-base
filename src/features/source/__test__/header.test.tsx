@@ -27,8 +27,9 @@ describe("SourceHeader", () => {
     expect(
       screen.getByRole("heading", { name: "Sources", level: 1 }),
     ).toBeInTheDocument();
+    expect(screen.getByText(/PDF, Markdown, or TXT/i)).toBeInTheDocument();
     expect(
-      screen.getByText(/pasted text is processed in the background/i),
+      screen.getByText(/extracted, chunked and embedded in the background/i),
     ).toBeInTheDocument();
   });
 

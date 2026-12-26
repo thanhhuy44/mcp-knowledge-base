@@ -43,6 +43,7 @@ export const SourceTable = (): React.ReactNode => {
     setSelectedSource,
     setPage,
     clearFilters,
+    retryMutation,
   } = useSourceContext();
 
   const handleAddSource = (): void => {
@@ -53,6 +54,10 @@ export const SourceTable = (): React.ReactNode => {
   const handleDeleteSource = (source: SourceListItem): void => {
     setSelectedSource(source);
     setAction("delete");
+  };
+
+  const handleRetrySource = (source: SourceListItem): void => {
+    retryMutation.mutate({ id: source.id });
   };
 
   if (listQuery.isError) {
@@ -260,6 +265,23 @@ export const SourceTable = (): React.ReactNode => {
                     >
                       View
                     </Link>
+                    {source.status === "failed" ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="h-11 px-3"
+                        aria-label={`Retry ${source.title}`}
+                        disabled={retryMutation.isPending}
+                        onClick={(): void => {
+                          handleRetrySource(source);
+                        }}
+                      >
+                        {retryMutation.isPending &&
+                        retryMutation.variables?.id === source.id
+                          ? "Retrying..."
+                          : "Retry"}
+                      </Button>
+                    ) : null}
                     <Button
                       type="button"
                       variant="ghost"
