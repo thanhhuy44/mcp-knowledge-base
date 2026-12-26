@@ -303,14 +303,19 @@ Legend: `[ ]` todo, `[~]` in progress, `[x]` done (Gate passed + evidence record
 
 ## Phase 3 — API keys and MCP server
 
-### [ ] TASK-3.1 — API keys schema, crypto, CRUD procedures
+### [x] TASK-3.1 — API keys schema, crypto, CRUD procedures
 
 - **Depends:** 0.2 · **Spec:** AGENTS.md §6, §10
 - **Files:** Create `src/db/schema/api-key.ts`, `src/lib/api-keys/keys.ts`, `src/orpc/router/key.ts`, `src/lib/api-keys/__test__/keys.test.ts`, `src/orpc/router/__test__/key.test.ts`; migrate.
 - **Deliverable:** `api_keys` (`mkb_` + 32 random bytes base64url, prefix 12, SHA-256 hash, `lastUsedAt`, `revokedAt`), `key.list/create/revoke` (≤20 active, plaintext returned once), `verifyMcpApiKey(key): workspaceId|null` updating `lastUsedAt`; workspace isolation.
-- **Steps:** [ ] failing unit + integration tests (hash/prefix, once-only plaintext, max 20, revoke, lastUsedAt) → [ ] FAIL → [ ] implement → [ ] PASS → [ ] commit `feat(keys): scoped MCP API keys`
+- **Steps:** [x] failing unit + integration tests (hash/prefix, once-only plaintext, max 20, revoke, lastUsedAt) → [x] FAIL → [x] implement → [x] PASS → [x] commit `feat(keys): scoped MCP API keys`
 - **Gate:** revoked/invalid key returns 401-ready null; only hash+prefix stored.
-- **Evidence:** <!-- paste real outputs -->
+- **Evidence (2026-12-26, `feat/p0-foundation`):**
+  - TDD RED: both new suites failed (missing `../keys`, missing `@/lib/api-keys/keys`); GREEN **2 files / 12 tests** (`src/lib/api-keys/__test__/keys.test.ts` 4 unit, `src/orpc/router/__test__/key.test.ts` 8 real Auth+Postgres integration).
+  - Schema/migration `0004_fair_scrambler.sql`: `api_keys` id uuid app default, workspace_id FK cascade, name, key_prefix, key_hash unique, created_at/last_used_at/revoked_at timestamptz; index `(workspace_id, created_at DESC NULLS LAST)`. Applied to dev `mcp_kb`; `\d api_keys` verified.
+  - Crypto `mkb_` + `randomBytes(32).toString("base64url")` = 47 chars; prefix first 12; SHA-256 hex; format regex; timing-safe compare on hash; `verifyMcpApiKey` returns active workspaceId and atomically updates `lastUsedAt` where revoked_at is null, returns null for malformed/unknown/hashed/revoked keys.
+  - `key.create` trims 1..80 name, locks workspace row + counts active in transaction, rejects 21st active with `BAD_REQUEST` message containing `20`, returns plaintext once; DB row stores only keyHash/keyPrefix (asserted plaintext absent from row). `key.list` returns metadata only (no key/keyHash) newest-first, own workspace only, includes revoked. `key.revoke` idempotent, sets revokedAt, `NOT_FOUND` cross-workspace/missing; all require auth.
+  - Gate on fresh `mcp_kb_31_test`: `bun run lint` exit 0; `bun run typecheck` exit 0; `bun run build` exit 0; `git diff --check` exit 0; `bun run test` exit 0, **58 files / 363 tests passed** (190.18s serial). Added dependency `@modelcontextprotocol/sdk@1.32.3` (installed for TASK-3.2, verified via npm registry/Context7).
 
 ### [ ] TASK-3.2 — MCP Streamable HTTP server with 3 tools
 

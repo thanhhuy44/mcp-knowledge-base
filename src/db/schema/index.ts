@@ -1,4 +1,5 @@
 export * from "./account";
+export * from "./api-key";
 export * from "./chunk";
 export * from "./conversation";
 export * from "./ingestion-job";

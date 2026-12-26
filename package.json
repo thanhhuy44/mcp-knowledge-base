@@ -28,6 +28,7 @@
     "@faker-js/faker": "^10.6.0",
     "@fontsource-variable/geist": "^5.3.0",
     "@hookform/resolvers": "^7.0.2",
+    "@modelcontextprotocol/sdk": "1.32.3",
     "@orpc/client": "^1.16.1",
     "@orpc/json-schema": "^1.16.1",
     "@orpc/openapi": "^1.16.1",
