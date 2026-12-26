@@ -120,11 +120,12 @@ const extractPdfText = async (bytes: Uint8Array): Promise<string> => {
   }
 };
 
-export const extractUpload = async (
-  bytes: Uint8Array,
+export type UploadKind = "pdf" | "text";
+
+export const classifyUpload = (
   fileName: string,
   mimeType: string,
-): Promise<string> => {
+): UploadKind => {
   const normalizedMimeType = normalizeMimeType(mimeType);
   const isPdf = PDF_EXTENSION.test(fileName);
   const isText = TEXT_EXTENSIONS.test(fileName);
@@ -140,7 +141,17 @@ export const extractUpload = async (
     throw new Error("Unsupported upload file type");
   }
 
-  if (isPdf) {
+  return isPdf ? "pdf" : "text";
+};
+
+export const extractUpload = async (
+  bytes: Uint8Array,
+  fileName: string,
+  mimeType: string,
+): Promise<string> => {
+  const kind = classifyUpload(fileName, mimeType);
+
+  if (kind === "pdf") {
     return extractPdfText(bytes);
   }
 

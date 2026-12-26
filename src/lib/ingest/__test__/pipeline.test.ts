@@ -1,6 +1,17 @@
 // @vitest-environment node
 import { asc, eq } from "drizzle-orm";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import type * as DbApi from "@/db";
 import type * as SchemaApi from "@/db/schema";
@@ -31,6 +42,10 @@ interface CreateSourceInput {
   kind?: SourceKind;
   rawText?: string | null;
   fileBytes?: Buffer | null;
+  fileName?: string | null;
+  mimeType?: string | null;
+  sourceUrl?: string | null;
+  byteSize?: number | null;
   status?: SourceStatus;
 }
 
@@ -39,6 +54,9 @@ interface CreateJobInput {
   sourceId: string;
   status?: "queued" | "running" | "done" | "failed";
   runAt?: Date;
+  attempts?: number;
+  maxAttempts?: number;
+  lockedAt?: Date | null;
 }
 
 let context: PipelineTestContext | undefined;
@@ -91,6 +109,10 @@ const createSource = async (
       kind: input.kind ?? "paste",
       rawText: input.rawText ?? null,
       fileBytes: input.fileBytes ?? null,
+      fileName: input.fileName ?? null,
+      mimeType: input.mimeType ?? null,
+      sourceUrl: input.sourceUrl ?? null,
+      byteSize: input.byteSize ?? null,
       status: input.status ?? "pending",
     })
     .returning();
@@ -113,6 +135,9 @@ const createJob = async (
       sourceId: input.sourceId,
       status: input.status ?? "queued",
       runAt: input.runAt ?? new Date(Date.now() - 1000),
+      attempts: input.attempts ?? 0,
+      maxAttempts: input.maxAttempts ?? 3,
+      lockedAt: input.lockedAt ?? null,
     })
     .returning();
 
@@ -166,6 +191,11 @@ const getChunks = async (
     .orderBy(asc(active.schema.chunks.ordinal));
 };
 
+const readFixtureBytes = (fileName: string): Buffer => {
+  const url = new URL(`../../../../seed/fixtures/${fileName}`, import.meta.url);
+  return readFileSync(fileURLToPath(url));
+};
+
 const isFiniteVector = (vector: number[]): boolean => {
   return (
     vector.length === 1536 &&
@@ -200,6 +230,10 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   await requireContext().database.reset();
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
 });
 
 afterAll(async () => {
@@ -402,6 +436,7 @@ describe("ingestion pipeline", () => {
     const job = await createJob(active, {
       workspaceId,
       sourceId: source.id,
+      maxAttempts: 1,
     });
 
     const processed = await active.worker.runIngestionOnce();
@@ -451,6 +486,8 @@ describe("ingestion pipeline", () => {
     const job = await createJob(active, {
       workspaceId,
       sourceId: source.id,
+      maxAttempts: 1,
+      attempts: 1,
     });
     const longMessage = `Provider failed: ${"x".repeat(1500)}`;
     const failingProvider: EmbeddingProvider = {
@@ -550,7 +587,7 @@ describe("ingestion pipeline", () => {
     }
   });
 
-  it("rejects missing sources and non-paste kinds without leaving processing state", async () => {
+  it("rejects missing sources and sources without required URL/upload inputs", async () => {
     const active = requireContext();
     const { workspaceId } = await createWorkspace(
       active,
@@ -561,21 +598,456 @@ describe("ingestion pipeline", () => {
       active.pipeline.ingestSourceSync(crypto.randomUUID()),
     ).rejects.toThrow("Source not found");
 
+    const urlSource = await createSource(active, {
+      workspaceId,
+      kind: "url",
+      sourceUrl: null,
+      rawText: "Stale URL text that should not be processed.",
+    });
+
+    await expect(
+      active.pipeline.ingestSourceSync(urlSource.id),
+    ).rejects.toThrow("URL source is missing its URL");
+    const failedUrlSource = await getSource(active, urlSource.id);
+    expect(failedUrlSource.status).toBe("failed");
+    expect(failedUrlSource.error).toBe("URL source is missing its URL");
+    expect(await getChunks(active, urlSource.id)).toEqual([]);
+
+    const uploadSource = await createSource(active, {
+      workspaceId,
+      kind: "upload",
+      fileBytes: null,
+      fileName: "notes.md",
+      mimeType: "text/markdown",
+    });
+    await expect(
+      active.pipeline.ingestSourceSync(uploadSource.id),
+    ).rejects.toThrow("Uploaded file bytes are missing");
+    const failedUploadSource = await getSource(active, uploadSource.id);
+    expect(failedUploadSource.status).toBe("failed");
+    expect(failedUploadSource.error).toBe("Uploaded file bytes are missing");
+    expect(await getChunks(active, uploadSource.id)).toEqual([]);
+  });
+});
+
+type UrlFetcher = PipelineApi.UrlFetcher;
+
+describe("ingestion pipeline P2 extraction, retries and URL", () => {
+  it("processes upload Markdown bytes and clears fileBytes only after ready", async () => {
+    const active = requireContext();
+    const { workspaceId } = await createWorkspace(
+      active,
+      "pipeline-upload-md@example.com",
+    );
+    const bytes = readFixtureBytes("rate-limits.md");
+    const source = await createSource(active, {
+      workspaceId,
+      kind: "upload",
+      title: "Rate Limits",
+      fileName: "rate-limits.md",
+      mimeType: "text/markdown",
+      fileBytes: bytes,
+      byteSize: bytes.length,
+    });
+    const job = await createJob(active, {
+      workspaceId,
+      sourceId: source.id,
+    });
+
+    const processed = await active.worker.runIngestionOnce();
+
+    expect(processed).toBe(true);
+    const updatedSource = await getSource(active, source.id);
+    expect(updatedSource.status).toBe("ready");
+    expect(updatedSource.rawText).toContain("120 API requests per minute");
+    expect(updatedSource.fileBytes).toBeNull();
+    expect(updatedSource.chunkCount).toBeGreaterThan(0);
+    expect(updatedSource.embeddingProvider).toBe("mock");
+    expect(updatedSource.embeddingModel).toBe("mock-hash-v1");
+    const chunks = await getChunks(active, source.id);
+    expect(chunks).toHaveLength(updatedSource.chunkCount);
+    expect(chunks[0]?.content).toContain("120 API requests per minute");
+    const updatedJob = await getJob(active, job.id);
+    expect(updatedJob.status).toBe("done");
+    expect(updatedJob.attempts).toBe(1);
+    expect(updatedJob.lockedAt).toBeNull();
+  });
+
+  it("extracts PDF upload text and fails scanned PDFs with the exact error while keeping bytes", async () => {
+    const active = requireContext();
+    const { workspaceId } = await createWorkspace(
+      active,
+      "pipeline-upload-pdf@example.com",
+    );
+    const pdfBytes = readFixtureBytes("sample-handbook.pdf");
+    const pdfSource = await createSource(active, {
+      workspaceId,
+      kind: "upload",
+      title: "Handbook PDF",
+      fileName: "sample-handbook.pdf",
+      mimeType: "application/pdf",
+      fileBytes: pdfBytes,
+      byteSize: pdfBytes.length,
+    });
+    const pdfJob = await createJob(active, {
+      workspaceId,
+      sourceId: pdfSource.id,
+    });
+
+    expect(await active.worker.runIngestionOnce()).toBe(true);
+    const readyPdf = await getSource(active, pdfSource.id);
+    expect(readyPdf.status).toBe("ready");
+    expect(readyPdf.rawText).toContain("Refund Policy");
+    expect(readyPdf.rawText).toContain("30 days of purchase");
+    expect(readyPdf.fileBytes).toBeNull();
+    expect(readyPdf.chunkCount).toBeGreaterThan(0);
+    expect((await getJob(active, pdfJob.id)).status).toBe("done");
+
+    const scannedBytes = readFixtureBytes("scanned-empty.pdf");
+    const scannedSource = await createSource(active, {
+      workspaceId,
+      kind: "upload",
+      title: "Scanned PDF",
+      fileName: "scanned-empty.pdf",
+      mimeType: "application/pdf",
+      fileBytes: scannedBytes,
+      byteSize: scannedBytes.length,
+    });
+    const scannedJob = await createJob(active, {
+      workspaceId,
+      sourceId: scannedSource.id,
+      maxAttempts: 1,
+    });
+
+    expect(await active.worker.runIngestionOnce()).toBe(true);
+    const failedScanned = await getSource(active, scannedSource.id);
+    expect(failedScanned.status).toBe("failed");
+    expect(failedScanned.error).toBe("PDF has no extractable text");
+    expect(failedScanned.fileBytes).toEqual(scannedBytes);
+    expect(failedScanned.readyAt).toBeNull();
+    expect(await getChunks(active, scannedSource.id)).toEqual([]);
+    const failedJob = await getJob(active, scannedJob.id);
+    expect(failedJob.status).toBe("failed");
+    expect(failedJob.lastError).toBe("PDF has no extractable text");
+  });
+
+  it("fetches URL HTML, extracts an empty title, sets byteSize, and forwards guard options", async () => {
+    vi.stubEnv("ALLOW_PRIVATE_URLS", "true");
+    vi.stubEnv("URL_FETCH_TIMEOUT_MS", "1234");
+    const active = requireContext();
+    const { workspaceId } = await createWorkspace(
+      active,
+      "pipeline-url-html@example.com",
+    );
+    const htmlBytes = new TextEncoder().encode(
+      readFixtureBytes("handbook-page.html").toString("utf8"),
+    );
+    const seen: Array<{
+      url: string;
+      options?: { allowPrivateUrls?: boolean; timeoutMs?: number };
+    }> = [];
+    const urlFetch: UrlFetcher = async (url, options) => {
+      seen.push({ url, options });
+      return {
+        url,
+        contentType: "text/html",
+        body: htmlBytes,
+      };
+    };
     const source = await createSource(active, {
       workspaceId,
       kind: "url",
-      rawText: "Fetched page content that is long enough to process.",
+      title: "",
+      sourceUrl: "https://example.com/handbook",
+      rawText: null,
+    });
+
+    await active.pipeline.ingestSourceSync(source.id, { urlFetch });
+
+    expect(seen).toEqual([
+      {
+        url: "https://example.com/handbook",
+        options: { allowPrivateUrls: true, timeoutMs: 1234 },
+      },
+    ]);
+    const updatedSource = await getSource(active, source.id);
+    expect(updatedSource.status).toBe("ready");
+    expect(updatedSource.title).toBe("Acme Cloud & Refund Policy");
+    expect(updatedSource.rawText).toContain("30 days");
+    expect(updatedSource.rawText).toContain("billing");
+    expect(updatedSource.rawText).not.toContain("SCRIPT_SECRET");
+    expect(updatedSource.rawText).not.toContain("STYLE_SECRET");
+    expect(updatedSource.rawText).not.toContain("NOSCRIPT_SECRET");
+    expect(updatedSource.rawText).not.toContain("<h1>");
+    expect(updatedSource.byteSize).toBe(htmlBytes.byteLength);
+    expect(updatedSource.fileBytes).toBeNull();
+    expect(updatedSource.chunkCount).toBeGreaterThan(0);
+    expect(await getChunks(active, source.id)).toHaveLength(
+      updatedSource.chunkCount,
+    );
+  });
+
+  it("preserves an explicit URL title for plain text and falls back to the hostname when missing", async () => {
+    const active = requireContext();
+    const { workspaceId } = await createWorkspace(
+      active,
+      "pipeline-url-plain@example.com",
+    );
+    const body = new TextEncoder().encode(
+      "Refund policy text: customers have 30 days to request a refund from Acme Cloud.",
+    );
+    const urlFetch: UrlFetcher = async (url) => ({
+      url,
+      contentType: "text/plain",
+      body,
+    });
+
+    const titledSource = await createSource(active, {
+      workspaceId,
+      kind: "url",
+      title: "Custom Handbook Title",
+      sourceUrl: "https://docs.example.com/refund",
+    });
+    await active.pipeline.ingestSourceSync(titledSource.id, { urlFetch });
+    const readyTitled = await getSource(active, titledSource.id);
+    expect(readyTitled.status).toBe("ready");
+    expect(readyTitled.title).toBe("Custom Handbook Title");
+    expect(readyTitled.rawText).toBe(new TextDecoder().decode(body));
+    expect(readyTitled.byteSize).toBe(body.byteLength);
+
+    const untitledSource = await createSource(active, {
+      workspaceId,
+      kind: "url",
+      title: "",
+      sourceUrl: "https://docs.example.com/page",
+    });
+    await active.pipeline.ingestSourceSync(untitledSource.id, { urlFetch });
+    const readyUntitled = await getSource(active, untitledSource.id);
+    expect(readyUntitled.status).toBe("ready");
+    expect(readyUntitled.title).toBe("docs.example.com");
+    expect(readyUntitled.chunkCount).toBeGreaterThan(0);
+  });
+
+  it("rejects URL sources through the SSRF guard for private literal addresses without network", async () => {
+    vi.stubEnv("ALLOW_PRIVATE_URLS", "false");
+    const active = requireContext();
+    const { workspaceId } = await createWorkspace(
+      active,
+      "pipeline-url-ssrf@example.com",
+    );
+    const source = await createSource(active, {
+      workspaceId,
+      kind: "url",
+      title: "Private URL",
+      sourceUrl: "http://127.0.0.1:55435/secret",
     });
 
     await expect(active.pipeline.ingestSourceSync(source.id)).rejects.toThrow(
-      "Unsupported source kind for this ingestion slice: url",
+      /not allowed|private/i,
     );
 
     const updatedSource = await getSource(active, source.id);
     expect(updatedSource.status).toBe("failed");
-    expect(updatedSource.error).toBe(
-      "Unsupported source kind for this ingestion slice: url",
-    );
+    expect(updatedSource.error).toMatch(/not allowed|private/i);
+    expect(updatedSource.readyAt).toBeNull();
     expect(await getChunks(active, source.id)).toEqual([]);
+  });
+
+  it("retries a failed job with backoff, keeps upload bytes, then succeeds without re-upload", async () => {
+    vi.stubEnv("INGEST_RETRY_BASE_MS", "1234");
+    const active = requireContext();
+    const { workspaceId } = await createWorkspace(
+      active,
+      "pipeline-retry-success@example.com",
+    );
+    const bytes = readFixtureBytes("rate-limits.md");
+    const source = await createSource(active, {
+      workspaceId,
+      kind: "upload",
+      fileName: "rate-limits.md",
+      mimeType: "text/markdown",
+      fileBytes: bytes,
+      byteSize: bytes.length,
+    });
+    const job = await createJob(active, {
+      workspaceId,
+      sourceId: source.id,
+      maxAttempts: 3,
+    });
+    let embeddingCalls = 0;
+    const flakyProvider: EmbeddingProvider = {
+      identity: active.mockEmbeddings.mockEmbeddingProvider.identity,
+      embed: async (
+        texts: string[],
+        signal?: AbortSignal,
+      ): Promise<number[][]> => {
+        embeddingCalls += 1;
+        if (embeddingCalls === 1) {
+          throw new Error("temporary embedding failure");
+        }
+        return active.mockEmbeddings.mockEmbeddingProvider.embed(texts, signal);
+      },
+    };
+
+    expect(
+      await active.worker.runIngestionOnce({
+        embeddingProvider: flakyProvider,
+      }),
+    ).toBe(true);
+    expect(embeddingCalls).toBe(1);
+
+    const pendingSource = await getSource(active, source.id);
+    expect(pendingSource.status).toBe("pending");
+    expect(pendingSource.error).toBeNull();
+    expect(pendingSource.fileBytes).toEqual(bytes);
+    expect(pendingSource.chunkCount).toBe(0);
+    expect(await getChunks(active, source.id)).toEqual([]);
+
+    const retryJob = await getJob(active, job.id);
+    expect(retryJob.status).toBe("queued");
+    expect(retryJob.attempts).toBe(1);
+    expect(retryJob.lockedAt).toBeNull();
+    expect(retryJob.lastError).toBe("temporary embedding failure");
+    expect(retryJob.runAt.getTime() - retryJob.updatedAt.getTime()).toBe(1234);
+
+    await active.db
+      .update(active.schema.ingestionJobs)
+      .set({ runAt: new Date(Date.now() - 1000) })
+      .where(eq(active.schema.ingestionJobs.id, job.id));
+
+    expect(
+      await active.worker.runIngestionOnce({
+        embeddingProvider: flakyProvider,
+      }),
+    ).toBe(true);
+    expect(embeddingCalls).toBe(2);
+
+    const readySource = await getSource(active, source.id);
+    expect(readySource.status).toBe("ready");
+    expect(readySource.rawText).toContain("120 API requests per minute");
+    expect(readySource.fileBytes).toBeNull();
+    expect(readySource.chunkCount).toBeGreaterThan(0);
+    expect(await getChunks(active, source.id)).toHaveLength(
+      readySource.chunkCount,
+    );
+    const doneJob = await getJob(active, job.id);
+    expect(doneJob.status).toBe("done");
+    expect(doneJob.attempts).toBe(2);
+    expect(doneJob.lockedAt).toBeNull();
+    expect(doneJob.lastError).toBeNull();
+
+    expect(
+      await active.worker.runIngestionOnce({
+        embeddingProvider: flakyProvider,
+      }),
+    ).toBe(false);
+  });
+
+  it("requeues with base and 4x backoff, then marks job and source failed after maxAttempts while keeping chunks and bytes", async () => {
+    vi.stubEnv("INGEST_RETRY_BASE_MS", "250");
+    const active = requireContext();
+    const { workspaceId } = await createWorkspace(
+      active,
+      "pipeline-retry-exhausted@example.com",
+    );
+    const fileBytes = Buffer.from("keep these upload bytes until ready");
+    const source = await createSource(active, {
+      workspaceId,
+      rawText: "Fresh refund policy content long enough to chunk.",
+      fileBytes,
+    });
+    const oldContent = "Existing chunk content stays untouched on failure.";
+    const [oldEmbedding] =
+      await active.mockEmbeddings.mockEmbeddingProvider.embed([oldContent]);
+    if (!oldEmbedding) {
+      throw new Error("Failed to create old embedding");
+    }
+    await active.db.insert(active.schema.chunks).values({
+      workspaceId,
+      sourceId: source.id,
+      ordinal: 0,
+      content: oldContent,
+      charCount: oldContent.length,
+      embedding: oldEmbedding,
+    });
+    const job = await createJob(active, {
+      workspaceId,
+      sourceId: source.id,
+      maxAttempts: 3,
+    });
+    const failingProvider: EmbeddingProvider = {
+      identity: active.mockEmbeddings.mockEmbeddingProvider.identity,
+      embed: async (): Promise<number[][]> => {
+        throw new Error("provider down");
+      },
+    };
+    const forceRetryDue = async (): Promise<void> => {
+      await active.db
+        .update(active.schema.ingestionJobs)
+        .set({ runAt: new Date(Date.now() - 1000) })
+        .where(eq(active.schema.ingestionJobs.id, job.id));
+    };
+
+    expect(
+      await active.worker.runIngestionOnce({
+        embeddingProvider: failingProvider,
+      }),
+    ).toBe(true);
+    const firstFailureJob = await getJob(active, job.id);
+    expect(firstFailureJob.status).toBe("queued");
+    expect(firstFailureJob.attempts).toBe(1);
+    expect(firstFailureJob.lockedAt).toBeNull();
+    expect(firstFailureJob.lastError).toBe("provider down");
+    expect(
+      firstFailureJob.runAt.getTime() - firstFailureJob.updatedAt.getTime(),
+    ).toBe(250);
+    let currentSource = await getSource(active, source.id);
+    expect(currentSource.status).toBe("pending");
+    expect(currentSource.error).toBeNull();
+    expect(currentSource.fileBytes).toEqual(fileBytes);
+    expect(await getChunks(active, source.id)).toHaveLength(1);
+
+    await forceRetryDue();
+    expect(
+      await active.worker.runIngestionOnce({
+        embeddingProvider: failingProvider,
+      }),
+    ).toBe(true);
+    const secondFailureJob = await getJob(active, job.id);
+    expect(secondFailureJob.status).toBe("queued");
+    expect(secondFailureJob.attempts).toBe(2);
+    expect(
+      secondFailureJob.runAt.getTime() - secondFailureJob.updatedAt.getTime(),
+    ).toBe(1000);
+    currentSource = await getSource(active, source.id);
+    expect(currentSource.status).toBe("pending");
+    expect(currentSource.fileBytes).toEqual(fileBytes);
+    expect(await getChunks(active, source.id)).toHaveLength(1);
+
+    await forceRetryDue();
+    expect(
+      await active.worker.runIngestionOnce({
+        embeddingProvider: failingProvider,
+      }),
+    ).toBe(true);
+    const terminalJob = await getJob(active, job.id);
+    expect(terminalJob.status).toBe("failed");
+    expect(terminalJob.attempts).toBe(3);
+    expect(terminalJob.lockedAt).toBeNull();
+    expect(terminalJob.lastError).toBe("provider down");
+    currentSource = await getSource(active, source.id);
+    expect(currentSource.status).toBe("failed");
+    expect(currentSource.error).toBe("provider down");
+    expect(currentSource.readyAt).toBeNull();
+    expect(currentSource.fileBytes).toEqual(fileBytes);
+    const remainingChunks = await getChunks(active, source.id);
+    expect(remainingChunks).toHaveLength(1);
+    expect(remainingChunks[0]?.content).toBe(oldContent);
+
+    expect(
+      await active.worker.runIngestionOnce({
+        embeddingProvider: failingProvider,
+      }),
+    ).toBe(false);
   });
 });

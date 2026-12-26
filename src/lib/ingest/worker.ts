@@ -1,12 +1,13 @@
-import { and, asc, eq, lte, sql } from "drizzle-orm";
+import { and, asc, eq, lt, lte, sql } from "drizzle-orm";
 
 import { db } from "@/db";
 import { type IngestionJob, ingestionJobs, sources } from "@/db/schema";
 import type { EmbeddingProvider } from "@/lib/ai/types";
 
-import { ingestClaimedJobSource } from "./pipeline";
+import { ingestClaimedJobSource, type UrlFetcher } from "./pipeline";
 
 export const DEFAULT_POLL_MS = 1000;
+export const STALE_JOB_LOCK_MS = 2 * 60 * 1000;
 
 const parsePollMs = (rawValue: string | undefined): number => {
   const trimmed = rawValue?.trim();
@@ -29,6 +30,22 @@ const resolvePollMs = (pollMs: number | undefined): number => {
 const claimNextJob = async (): Promise<IngestionJob | null> => {
   return db.transaction(async (tx) => {
     const now = new Date();
+    const staleBefore = new Date(now.getTime() - STALE_JOB_LOCK_MS);
+
+    await tx
+      .update(ingestionJobs)
+      .set({
+        status: "queued",
+        lockedAt: null,
+        updatedAt: now,
+      })
+      .where(
+        and(
+          eq(ingestionJobs.status, "running"),
+          lt(ingestionJobs.lockedAt, staleBefore),
+        ),
+      );
+
     const [candidate] = await tx
       .select()
       .from(ingestionJobs)
@@ -60,6 +77,7 @@ const claimNextJob = async (): Promise<IngestionJob | null> => {
 
 export const runIngestionOnce = async (options?: {
   embeddingProvider?: EmbeddingProvider;
+  urlFetch?: UrlFetcher;
 }): Promise<boolean> => {
   const job = await claimNextJob();
 
@@ -89,6 +107,7 @@ export const runIngestionOnce = async (options?: {
       jobId: job.id,
       sourceId: job.sourceId,
       embeddingProvider: options?.embeddingProvider,
+      urlFetch: options?.urlFetch,
     });
   } catch {
     // The pipeline records the terminal failure on the source and job.

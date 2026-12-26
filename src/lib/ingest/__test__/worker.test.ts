@@ -21,6 +21,10 @@ interface CreateJobInput {
   workspaceId: string;
   sourceId: string;
   runAt: Date;
+  status?: "queued" | "running";
+  lockedAt?: Date | null;
+  attempts?: number;
+  maxAttempts?: number;
 }
 
 let context: WorkerTestContext | undefined;
@@ -92,8 +96,11 @@ const createJob = async (
     .values({
       workspaceId: input.workspaceId,
       sourceId: input.sourceId,
-      status: "queued",
+      status: input.status ?? "queued",
       runAt: input.runAt,
+      lockedAt: input.lockedAt ?? null,
+      attempts: input.attempts ?? 0,
+      maxAttempts: input.maxAttempts ?? 3,
     })
     .returning();
 
@@ -270,5 +277,97 @@ describe("ingestion worker", () => {
     expect(updatedJob.attempts).toBe(1);
     expect(updatedJob.lockedAt).toBeNull();
     expect((await getSource(active, source.id)).status).toBe("ready");
+  });
+
+  it("does not reclaim a freshly locked running job", async () => {
+    const active = requireContext();
+    const { workspaceId } = await createWorkspace(
+      active,
+      "worker-fresh-lock@example.com",
+    );
+    const source = await createSource(
+      active,
+      workspaceId,
+      "Freshly locked source should not be reclaimed.",
+    );
+    const lockedAt = new Date(Date.now() - 30_000);
+    const job = await createJob(active, {
+      workspaceId,
+      sourceId: source.id,
+      runAt: new Date(Date.now() - 60_000),
+      status: "running",
+      lockedAt,
+      attempts: 1,
+    });
+
+    await expect(active.worker.runIngestionOnce()).resolves.toBe(false);
+
+    const unchangedJob = await getJob(active, job.id);
+    expect(unchangedJob.status).toBe("running");
+    expect(unchangedJob.attempts).toBe(1);
+    expect(unchangedJob.lockedAt).toEqual(lockedAt);
+    expect((await getSource(active, source.id)).status).toBe("pending");
+  });
+
+  it("reclaims a stale running job back to queued without claiming when runAt is in the future", async () => {
+    const active = requireContext();
+    const { workspaceId } = await createWorkspace(
+      active,
+      "worker-stale-requeue@example.com",
+    );
+    const source = await createSource(
+      active,
+      workspaceId,
+      "Stale job source queued for later.",
+    );
+    const job = await createJob(active, {
+      workspaceId,
+      sourceId: source.id,
+      runAt: new Date(Date.now() + 60_000),
+      status: "running",
+      lockedAt: new Date(Date.now() - (2 * 60 * 1000 + 60_000)),
+      attempts: 1,
+    });
+
+    await expect(active.worker.runIngestionOnce()).resolves.toBe(false);
+
+    const reclaimedJob = await getJob(active, job.id);
+    expect(reclaimedJob.status).toBe("queued");
+    expect(reclaimedJob.lockedAt).toBeNull();
+    expect(reclaimedJob.attempts).toBe(1);
+    expect(reclaimedJob.runAt).toEqual(job.runAt);
+    expect((await getSource(active, source.id)).status).toBe("pending");
+  });
+
+  it("reclaims and claims a stale running job older than two minutes", async () => {
+    const active = requireContext();
+    const { workspaceId } = await createWorkspace(
+      active,
+      "worker-stale-claim@example.com",
+    );
+    const source = await createSource(
+      active,
+      workspaceId,
+      "Stale locked source should be reclaimed and processed.",
+    );
+    const job = await createJob(active, {
+      workspaceId,
+      sourceId: source.id,
+      runAt: new Date(Date.now() - 60_000),
+      status: "running",
+      lockedAt: new Date(Date.now() - (2 * 60 * 1000 + 1_000)),
+      attempts: 1,
+    });
+
+    await expect(active.worker.runIngestionOnce()).resolves.toBe(true);
+
+    const completedJob = await getJob(active, job.id);
+    expect(completedJob.status).toBe("done");
+    expect(completedJob.attempts).toBe(2);
+    expect(completedJob.lockedAt).toBeNull();
+    expect(completedJob.lastError).toBeNull();
+    const processedSource = await getSource(active, source.id);
+    expect(processedSource.status).toBe("ready");
+    expect(processedSource.chunkCount).toBeGreaterThan(0);
   });
 });
