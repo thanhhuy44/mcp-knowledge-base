@@ -1093,12 +1093,29 @@ describe("source authentication and validation", () => {
       title: "Unauthenticated Handbook",
       text: "This request should be rejected before storage.",
     };
+    const uploadInput = {
+      fileName: "unauth.md",
+      mimeType: "text/markdown",
+      fileBase64: Buffer.from("unauthenticated upload").toString("base64"),
+    };
 
     const clients: SourceRouterClient[] = [anonymous, invalidSession];
     for (const client of clients) {
       await expectORPCError(client.source.list({}), "UNAUTHORIZED");
       await expectORPCError(
         client.source.createPaste(createInput),
+        "UNAUTHORIZED",
+      );
+      await expectORPCError(
+        client.source.createUpload(uploadInput),
+        "UNAUTHORIZED",
+      );
+      await expectORPCError(
+        client.source.createUrl({ url: "https://example.com/" }),
+        "UNAUTHORIZED",
+      );
+      await expectORPCError(
+        client.source.retry({ id: missingSourceId }),
         "UNAUTHORIZED",
       );
       await expectORPCError(
@@ -1132,7 +1149,6 @@ describe("source authentication and validation", () => {
       { title: "   ", text: "valid text" },
       { title: "a".repeat(201), text: "valid text" },
       { title: "valid", text: "" },
-      { title: "valid", text: "x".repeat(1_000_001) },
       { title: "valid" },
       { text: "valid text" },
       { title: 123, text: "valid text" },
@@ -1141,6 +1157,12 @@ describe("source authentication and validation", () => {
     for (const input of invalidCreateInputs) {
       await expectORPCError(rawCreate(input), "BAD_REQUEST");
     }
+
+    const oversizedPaste = await expectORPCError(
+      rawCreate({ title: "valid", text: "x".repeat(1_000_001) }),
+      "PAYLOAD_TOO_LARGE",
+    );
+    expect(oversizedPaste.message).toContain("1000000");
 
     const invalidListInputs: unknown[] = [
       { page: 0 },
@@ -1187,5 +1209,550 @@ describe("source authentication and validation", () => {
       limit: 100,
       total: 0,
     });
+  });
+});
+
+describe("source.createUpload", () => {
+  it("stores uploaded bytes and a queued job without parsing inline, then the worker ingests it", async () => {
+    const active = requireContext();
+    const alice = await signUp(active, "upload-happy@example.com");
+    const client = createClient(active, alice.headers);
+    const workspaceId = await getWorkspaceIdForUser(active, alice.id);
+    const bytes = Buffer.from(
+      "# Uploaded Handbook\n\nCustomers may request a refund within 30 days of purchase.\n",
+      "utf8",
+    );
+
+    const created = await client.source.createUpload({
+      fileName: "refund-handbook.md",
+      mimeType: "text/markdown",
+      fileBase64: bytes.toString("base64"),
+    });
+
+    expectMetadataShape(created);
+    expect(created).toMatchObject({
+      title: "refund-handbook.md",
+      kind: "upload",
+      status: "pending",
+      error: null,
+      chunkCount: 0,
+      byteSize: bytes.length,
+      sourceUrl: null,
+      fileName: "refund-handbook.md",
+      mimeType: "text/markdown",
+      embeddingProvider: null,
+      embeddingModel: null,
+      readyAt: null,
+    });
+
+    const [row] = await active.db
+      .select()
+      .from(active.schema.sources)
+      .where(eq(active.schema.sources.id, created.id));
+    expect(row?.workspaceId).toBe(workspaceId);
+    expect(row?.fileBytes).toEqual(bytes);
+    expect(row?.rawText).toBeNull();
+    expect(row?.status).toBe("pending");
+
+    const jobs = await active.db
+      .select()
+      .from(active.schema.ingestionJobs)
+      .where(eq(active.schema.ingestionJobs.sourceId, created.id));
+    expect(jobs).toHaveLength(1);
+    expect(jobs[0]).toMatchObject({
+      workspaceId,
+      sourceId: created.id,
+      status: "queued",
+      attempts: 0,
+      maxAttempts: 3,
+      lockedAt: null,
+      lastError: null,
+    });
+
+    await expect(active.worker.runIngestionOnce()).resolves.toBe(true);
+
+    const detail = await client.source.get({ id: created.id });
+    expect(detail.status).toBe("ready");
+    expect(detail.error).toBeNull();
+    expect(detail.rawTextPreview).toContain("30 days of purchase");
+    expect(detail.rawTextTruncated).toBe(false);
+    expect(detail.chunkCount).toBeGreaterThan(0);
+    expect(detail.chunks).toHaveLength(detail.chunkCount);
+    const [readyRow] = await active.db
+      .select()
+      .from(active.schema.sources)
+      .where(eq(active.schema.sources.id, created.id));
+    expect(readyRow?.fileBytes).toBeNull();
+    const [doneJob] = await active.db
+      .select()
+      .from(active.schema.ingestionJobs)
+      .where(eq(active.schema.ingestionJobs.sourceId, created.id));
+    expect(doneJob?.status).toBe("done");
+    expect(doneJob?.attempts).toBe(1);
+    expect(doneJob?.lockedAt).toBeNull();
+
+    const bob = await signUp(active, "upload-isolation-bob@example.com");
+    const bobClient = createClient(active, bob.headers);
+    const bobList = await bobClient.source.list({});
+    expect(bobList.data).toEqual([]);
+    await expectORPCError(
+      bobClient.source.get({ id: created.id }),
+      "NOT_FOUND",
+    );
+  });
+
+  it("uses an explicit trimmed title and never parses corrupt PDF bytes during upload", async () => {
+    const active = requireContext();
+    const alice = await signUp(active, "upload-title-pdf@example.com");
+    const client = createClient(active, alice.headers);
+
+    const titled = await client.source.createUpload({
+      title: "  My Uploaded Handbook  ",
+      fileName: "notes.txt",
+      mimeType: "text/plain",
+      fileBase64: Buffer.from("Uploaded text long enough to ingest.").toString(
+        "base64",
+      ),
+    });
+    expect(titled.title).toBe("My Uploaded Handbook");
+    expect(titled.kind).toBe("upload");
+
+    const corruptPdfBytes = Buffer.from("this is not actually a pdf file");
+    const corruptPdf = await client.source.createUpload({
+      fileName: "broken.pdf",
+      mimeType: "application/pdf",
+      fileBase64: corruptPdfBytes.toString("base64"),
+    });
+    expect(corruptPdf).toMatchObject({
+      kind: "upload",
+      status: "pending",
+      title: "broken.pdf",
+      fileName: "broken.pdf",
+      mimeType: "application/pdf",
+      byteSize: corruptPdfBytes.length,
+      error: null,
+    });
+    expectMetadataShape(corruptPdf);
+    const [row] = await active.db
+      .select()
+      .from(active.schema.sources)
+      .where(eq(active.schema.sources.id, corruptPdf.id));
+    expect(row?.fileBytes).toEqual(corruptPdfBytes);
+    expect(row?.rawText).toBeNull();
+    const jobs = await active.db
+      .select()
+      .from(active.schema.ingestionJobs)
+      .where(eq(active.schema.ingestionJobs.sourceId, corruptPdf.id));
+    expect(jobs).toHaveLength(1);
+    expect(jobs[0]?.status).toBe("queued");
+  });
+
+  it("validates file type, base64 data, size limits, and inputs", async () => {
+    const active = requireContext();
+    const alice = await signUp(active, "upload-validation@example.com");
+    const client = createClient(active, alice.headers);
+    const rawCreateUpload = asRawProcedure(client.source.createUpload);
+    const validBase64 = Buffer.from("valid upload content").toString("base64");
+
+    for (const input of [
+      { fileName: "page.html", mimeType: "text/html", fileBase64: validBase64 },
+      {
+        fileName: "notes.md",
+        mimeType: "application/pdf",
+        fileBase64: validBase64,
+      },
+      { fileName: "doc.pdf", mimeType: "text/plain", fileBase64: validBase64 },
+    ]) {
+      const error = await expectORPCError(
+        client.source.createUpload(input),
+        "UNPROCESSABLE_CONTENT",
+      );
+      expect(error.message).toBe("Unsupported upload file type");
+    }
+
+    for (const badBase64 of ["%%%%", "abc", "ab=c", "a===", "a b c"]) {
+      const error = await expectORPCError(
+        client.source.createUpload({
+          fileName: "notes.md",
+          mimeType: "text/markdown",
+          fileBase64: badBase64,
+        }),
+        "UNPROCESSABLE_CONTENT",
+      );
+      expect(error.message).toBe("Invalid base64 file data");
+    }
+
+    const oversizedBase64 = Buffer.alloc(10 * 1024 * 1024 + 1).toString(
+      "base64",
+    );
+    const oversizeError = await expectORPCError(
+      client.source.createUpload({
+        fileName: "large.txt",
+        mimeType: "text/plain",
+        fileBase64: oversizedBase64,
+      }),
+      "PAYLOAD_TOO_LARGE",
+    );
+    expect(oversizeError.message).toContain("10485760");
+
+    for (const invalidInput of [
+      {},
+      { fileName: "", mimeType: "text/markdown", fileBase64: validBase64 },
+      {
+        fileName: "a".repeat(256),
+        mimeType: "text/markdown",
+        fileBase64: validBase64,
+      },
+      {
+        fileName: "a.md",
+        title: "t".repeat(201),
+        mimeType: "text/markdown",
+        fileBase64: validBase64,
+      },
+      { fileName: "a.md", mimeType: "text/markdown" },
+    ]) {
+      await expectORPCError(rawCreateUpload(invalidInput), "BAD_REQUEST");
+    }
+
+    const emptyFile = await client.source.createUpload({
+      fileName: "empty.txt",
+      mimeType: "text/plain",
+      fileBase64: "",
+    });
+    expect(emptyFile.byteSize).toBe(0);
+    expect(emptyFile.status).toBe("pending");
+
+    const list = await client.source.list({ kind: "upload" });
+    expect(list.pagination.total).toBe(1);
+    expect(list.data[0]?.id).toBe(emptyFile.id);
+  });
+});
+
+describe("source.createUrl", () => {
+  it("creates a pending URL source with an optional title and queued job, then ingests with an injected fetcher", async () => {
+    const active = requireContext();
+    const alice = await signUp(active, "url-happy@example.com");
+    const client = createClient(active, alice.headers);
+    const workspaceId = await getWorkspaceIdForUser(active, alice.id);
+
+    const created = await client.source.createUrl({
+      url: "https://example.com/handbook",
+      title: "  Refund Handbook  ",
+    });
+
+    expectMetadataShape(created);
+    expect(created).toMatchObject({
+      title: "Refund Handbook",
+      kind: "url",
+      status: "pending",
+      error: null,
+      chunkCount: 0,
+      byteSize: null,
+      sourceUrl: "https://example.com/handbook",
+      fileName: null,
+      mimeType: null,
+      embeddingProvider: null,
+      embeddingModel: null,
+      readyAt: null,
+    });
+
+    const [row] = await active.db
+      .select()
+      .from(active.schema.sources)
+      .where(eq(active.schema.sources.id, created.id));
+    expect(row?.workspaceId).toBe(workspaceId);
+    expect(row?.sourceUrl).toBe("https://example.com/handbook");
+    expect(row?.rawText).toBeNull();
+    expect(row?.fileBytes).toBeNull();
+    const jobs = await active.db
+      .select()
+      .from(active.schema.ingestionJobs)
+      .where(eq(active.schema.ingestionJobs.sourceId, created.id));
+    expect(jobs).toHaveLength(1);
+    expect(jobs[0]).toMatchObject({
+      workspaceId,
+      sourceId: created.id,
+      status: "queued",
+      attempts: 0,
+      maxAttempts: 3,
+      lockedAt: null,
+      lastError: null,
+    });
+
+    const untitled = await client.source.createUrl({
+      url: "https://example.com",
+    });
+    expect(untitled.title).toBe("");
+    expect(untitled.sourceUrl).toBe("https://example.com/");
+    expectMetadataShape(untitled);
+
+    const fetchedText =
+      "Fetched URL refund policy: customers may request a refund within 30 days of purchase.";
+    const body = new TextEncoder().encode(fetchedText);
+    const processed = await active.worker.runIngestionOnce({
+      urlFetch: async (url: string) => ({
+        url,
+        contentType: "text/plain",
+        body,
+      }),
+    });
+    expect(processed).toBe(true);
+
+    const detail = await client.source.get({ id: created.id });
+    expect(detail.status).toBe("ready");
+    expect(detail.title).toBe("Refund Handbook");
+    expect(detail.rawTextPreview).toBe(fetchedText);
+    expect(detail.byteSize).toBe(body.byteLength);
+    expect(detail.chunkCount).toBeGreaterThan(0);
+    const [readyRow] = await active.db
+      .select()
+      .from(active.schema.sources)
+      .where(eq(active.schema.sources.id, created.id));
+    expect(readyRow?.fileBytes).toBeNull();
+  });
+
+  it("rejects invalid URL schemes, credentials, long URLs, and inputs", async () => {
+    const active = requireContext();
+    const alice = await signUp(active, "url-validation@example.com");
+    const client = createClient(active, alice.headers);
+    const rawCreateUrl = asRawProcedure(client.source.createUrl);
+
+    const invalidUrls: Array<{ url: string; pattern: RegExp }> = [
+      { url: "ftp://example.com/file", pattern: /http and https/i },
+      { url: "file:///etc/passwd", pattern: /http and https/i },
+      { url: "javascript:alert(1)", pattern: /http and https/i },
+      { url: "not a url", pattern: /invalid url/i },
+      { url: "https://user:pass@example.com/", pattern: /credentials/i },
+      { url: "https://user@example.com/", pattern: /credentials/i },
+      {
+        url: `https://example.com/${"a".repeat(2100)}`,
+        pattern: /2048/,
+      },
+    ];
+    for (const { url, pattern } of invalidUrls) {
+      const error = await expectORPCError(
+        client.source.createUrl({ url }),
+        "UNPROCESSABLE_CONTENT",
+      );
+      expect(error.message).toMatch(pattern);
+    }
+
+    for (const invalidInput of [
+      {},
+      { url: "" },
+      { url: "   " },
+      { url: 123 },
+      { url: "https://example.com", title: "t".repeat(201) },
+      { url: "https://example.com", title: "   " },
+    ]) {
+      await expectORPCError(rawCreateUrl(invalidInput), "BAD_REQUEST");
+    }
+
+    const privateUrlSource = await client.source.createUrl({
+      url: "http://127.0.0.1:55435/private",
+    });
+    expect(privateUrlSource.kind).toBe("url");
+    expect(privateUrlSource.status).toBe("pending");
+    expect(privateUrlSource.sourceUrl).toBe("http://127.0.0.1:55435/private");
+
+    const bob = await signUp(active, "url-isolation-bob@example.com");
+    const bobClient = createClient(active, bob.headers);
+    const bobList = await bobClient.source.list({});
+    expect(bobList.data).toEqual([]);
+    await expectORPCError(
+      bobClient.source.get({ id: privateUrlSource.id }),
+      "NOT_FOUND",
+    );
+  });
+});
+
+describe("source.retry", () => {
+  it("resets a failed source and its failed job, clears the error, and re-ingests on the next worker run", async () => {
+    const active = requireContext();
+    const alice = await signUp(active, "retry-recover@example.com");
+    const client = createClient(active, alice.headers);
+    const source = await createPaste(client, "Recoverable", "Too short");
+    await active.db
+      .update(active.schema.ingestionJobs)
+      .set({ maxAttempts: 1 })
+      .where(eq(active.schema.ingestionJobs.sourceId, source.sourceId));
+    await expect(active.worker.runIngestionOnce()).resolves.toBe(true);
+
+    const failedDetail = await client.source.get({ id: source.sourceId });
+    expect(failedDetail.status).toBe("failed");
+    expect(failedDetail.error).toBe("Source has no extractable text");
+    const [failedJobBefore] = await active.db
+      .select()
+      .from(active.schema.ingestionJobs)
+      .where(eq(active.schema.ingestionJobs.sourceId, source.sourceId));
+    expect(failedJobBefore?.status).toBe("failed");
+    expect(failedJobBefore?.attempts).toBe(1);
+    expect(failedJobBefore?.lastError).toBe("Source has no extractable text");
+
+    const fixedText =
+      "Recovered refund policy content: customers may request a refund within 30 days of purchase.";
+    await active.db
+      .update(active.schema.sources)
+      .set({ rawText: fixedText })
+      .where(eq(active.schema.sources.id, source.sourceId));
+
+    const beforeRetry = Date.now();
+    const retried = await client.source.retry({ id: source.sourceId });
+    expectMetadataShape(retried);
+    expect(retried).toMatchObject({
+      id: source.sourceId,
+      status: "pending",
+      error: null,
+      kind: "paste",
+    });
+
+    const [pendingRow] = await active.db
+      .select()
+      .from(active.schema.sources)
+      .where(eq(active.schema.sources.id, source.sourceId));
+    expect(pendingRow?.status).toBe("pending");
+    expect(pendingRow?.error).toBeNull();
+    const [resetJob] = await active.db
+      .select()
+      .from(active.schema.ingestionJobs)
+      .where(eq(active.schema.ingestionJobs.sourceId, source.sourceId));
+    expect(resetJob?.id).toBe(failedJobBefore?.id);
+    expect(resetJob?.status).toBe("queued");
+    expect(resetJob?.attempts).toBe(0);
+    expect(resetJob?.maxAttempts).toBe(1);
+    expect(resetJob?.lockedAt).toBeNull();
+    expect(resetJob?.lastError).toBeNull();
+    expect(resetJob?.runAt.getTime()).toBeGreaterThanOrEqual(
+      beforeRetry - 1000,
+    );
+    expect(resetJob?.runAt.getTime()).toBeLessThanOrEqual(Date.now() + 1000);
+
+    await expect(active.worker.runIngestionOnce()).resolves.toBe(true);
+    const readyDetail = await client.source.get({ id: source.sourceId });
+    expect(readyDetail.status).toBe("ready");
+    expect(readyDetail.error).toBeNull();
+    expect(readyDetail.rawTextPreview).toBe(fixedText);
+    expect(readyDetail.chunkCount).toBeGreaterThan(0);
+    const [doneJob] = await active.db
+      .select()
+      .from(active.schema.ingestionJobs)
+      .where(eq(active.schema.ingestionJobs.sourceId, source.sourceId));
+    expect(doneJob?.status).toBe("done");
+    expect(doneJob?.attempts).toBe(1);
+    expect(doneJob?.lastError).toBeNull();
+  });
+
+  it("inserts a queued job when a failed source has no failed job", async () => {
+    const active = requireContext();
+    const alice = await signUp(active, "retry-insert-job@example.com");
+    const client = createClient(active, alice.headers);
+    const workspaceId = await getWorkspaceIdForUser(active, alice.id);
+    const text =
+      "Orphan failed source content that is long enough to chunk and ingest.";
+    const [failedSource] = await active.db
+      .insert(active.schema.sources)
+      .values({
+        workspaceId,
+        title: "Orphan Failed",
+        kind: "paste",
+        rawText: text,
+        byteSize: new TextEncoder().encode(text).byteLength,
+        status: "failed",
+        error: "previously failed",
+      })
+      .returning();
+    if (!failedSource) {
+      throw new Error("Failed to insert orphan source");
+    }
+
+    const retried = await client.source.retry({ id: failedSource.id });
+    expectMetadataShape(retried);
+    expect(retried).toMatchObject({
+      id: failedSource.id,
+      status: "pending",
+      error: null,
+    });
+
+    const jobs = await active.db
+      .select()
+      .from(active.schema.ingestionJobs)
+      .where(eq(active.schema.ingestionJobs.sourceId, failedSource.id));
+    expect(jobs).toHaveLength(1);
+    expect(jobs[0]).toMatchObject({
+      workspaceId,
+      sourceId: failedSource.id,
+      status: "queued",
+      attempts: 0,
+      maxAttempts: 3,
+      lockedAt: null,
+      lastError: null,
+    });
+
+    await expect(active.worker.runIngestionOnce()).resolves.toBe(true);
+    const detail = await client.source.get({ id: failedSource.id });
+    expect(detail.status).toBe("ready");
+    expect(detail.chunkCount).toBeGreaterThan(0);
+  });
+
+  it("rejects non-failed, missing, cross-workspace, invalid, and unauthenticated retry requests", async () => {
+    const active = requireContext();
+    const alice = await signUp(active, "retry-errors-alice@example.com");
+    const bob = await signUp(active, "retry-errors-bob@example.com");
+    const aliceClient = createClient(active, alice.headers);
+    const bobClient = createClient(active, bob.headers);
+    const rawRetry = asRawProcedure(aliceClient.source.retry);
+
+    const failed = await createPaste(
+      aliceClient,
+      "Failed For Bob",
+      "Too short",
+    );
+    await active.db
+      .update(active.schema.ingestionJobs)
+      .set({ maxAttempts: 1 })
+      .where(eq(active.schema.ingestionJobs.sourceId, failed.sourceId));
+    await expect(active.worker.runIngestionOnce()).resolves.toBe(true);
+
+    const pending = await createPaste(
+      aliceClient,
+      "Still Pending",
+      "Pending source content that cannot be retried yet.",
+    );
+    const notFailed = await expectORPCError(
+      aliceClient.source.retry({ id: pending.sourceId }),
+      "BAD_REQUEST",
+    );
+    expect(notFailed.message).toBe("Only failed sources can be retried");
+    const [pendingRow] = await active.db
+      .select()
+      .from(active.schema.sources)
+      .where(eq(active.schema.sources.id, pending.sourceId));
+    expect(pendingRow?.status).toBe("pending");
+
+    const cross = await expectORPCError(
+      bobClient.source.retry({ id: failed.sourceId }),
+      "NOT_FOUND",
+    );
+    expect(cross.message).toBe("Source not found");
+    const [stillFailed] = await active.db
+      .select()
+      .from(active.schema.sources)
+      .where(eq(active.schema.sources.id, failed.sourceId));
+    expect(stillFailed?.status).toBe("failed");
+
+    const missing = await expectORPCError(
+      aliceClient.source.retry({ id: crypto.randomUUID() }),
+      "NOT_FOUND",
+    );
+    expect(missing.message).toBe("Source not found");
+
+    await expectORPCError(rawRetry({}), "BAD_REQUEST");
+    await expectORPCError(rawRetry({ id: "not-a-uuid" }), "BAD_REQUEST");
+
+    const anonymous = createClient(active, new Headers());
+    await expectORPCError(
+      anonymous.source.retry({ id: failed.sourceId }),
+      "UNAUTHORIZED",
+    );
   });
 });
