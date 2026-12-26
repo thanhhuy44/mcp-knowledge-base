@@ -31,7 +31,9 @@ expose the same corpus to external agents.
   `truncated` flag), and `list_sources({})`. All tools are scoped to the key's
   workspace and return JSON text content.
 - Create keys via the `/keys` page (or `key.create` oRPC) — the full key is
-  shown only once. Replace `<key>` in this client config:
+  shown only once. The seed also creates one active `Demo MCP key` whose
+  plaintext is printed once to the seed/deploy logs (never stored). Replace
+  `<key>` in this client config:
 
 ```json
 {
@@ -47,10 +49,12 @@ expose the same corpus to external agents.
 }
 ```
 
-- **Client verification:** handshake, `tools/list`, and all three `tools/call`
-  operations were verified manually against the production build using the
-  official MCP TypeScript SDK 1.32.3 client (`Client` +
-  `StreamableHTTPClientTransport`). No other client app has been tested yet.
+- **Client verification:** verified against the live endpoint with the
+  **MCP Inspector CLI 2.20.0** (`@modelcontextprotocol/inspector`: initialize,
+  `tools/list`, `tools/call search_docs`) and with the official MCP TypeScript
+  SDK 1.32.3 client (`Client` + `StreamableHTTPClientTransport`: handshake,
+  `tools/list`, and all three `tools/call` operations). No other client apps
+  have been tested yet.
 
 ## Local development
 
