@@ -3,8 +3,8 @@
 MCP Knowledge Base turns a workspace's documents into a cited RAG chat
 assistant. Documents are ingested in the background (chunked and embedded with
 pgvector) and answers cite retrieved passages from the user's own sources.
-Workspace API keys and an authenticated MCP Streamable HTTP endpoint for
-external agents are part of the roadmap (next phase).
+Workspace API keys and an authenticated MCP Streamable HTTP endpoint at `/mcp`
+expose the same corpus to external agents.
 
 ## Live demo
 
@@ -18,6 +18,39 @@ external agents are part of the roadmap (next phase).
   API keys are required in mock mode.
 - Changing the embedding provider or model requires re-ingesting every source;
   existing chunks only match their own embedding identity.
+
+## MCP endpoint
+
+- Streamable HTTP endpoint: `https://mcp-kb.filixer.uk/mcp` (stateless,
+  per-request SDK transport, JSON responses).
+- Authenticate with `Authorization: Bearer <workspace API key>`. Missing,
+  invalid, or revoked keys return HTTP 401 `{"error":"invalid_api_key"}`
+  before MCP handling. Request bodies over 256 KB are rejected with HTTP 413.
+- Tools (exactly 3): `search_docs({ query, topK?, sourceId? })`,
+  `get_source({ sourceId })` (text capped at 40,000 characters with a
+  `truncated` flag), and `list_sources({})`. All tools are scoped to the key's
+  workspace and return JSON text content.
+- Create keys via the `/keys` page (or `key.create` oRPC) — the full key is
+  shown only once. Replace `<key>` in this client config:
+
+```json
+{
+  "mcpServers": {
+    "mcp-kb": {
+      "type": "http",
+      "url": "https://mcp-kb.filixer.uk/mcp",
+      "headers": {
+        "Authorization": "Bearer <key>"
+      }
+    }
+  }
+}
+```
+
+- **Client verification:** handshake, `tools/list`, and all three `tools/call`
+  operations were verified manually against the production build using the
+  official MCP TypeScript SDK 1.32.3 client (`Client` +
+  `StreamableHTTPClientTransport`). No other client app has been tested yet.
 
 ## Local development
 

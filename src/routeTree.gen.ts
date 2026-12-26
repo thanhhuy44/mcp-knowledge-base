@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as AuthenicatedRouteRouteImport } from './routes/_authenicated/route'
 import { Route as HealthzRouteImport } from './routes/healthz'
 import { Route as LoginRouteImport } from './routes/login'
+import { Route as McpRouteImport } from './routes/mcp'
 import { Route as RegisterRouteImport } from './routes/register'
 import { Route as ApiSplatRouteImport } from './routes/api.$'
 import { Route as AuthenicatedChatIndexRouteImport } from './routes/_authenicated/chat/index'
@@ -40,6 +41,11 @@ const HealthzRoute = HealthzRouteImport.update({
 const LoginRoute = LoginRouteImport.update({
   id: '/login',
   path: '/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const McpRoute = McpRouteImport.update({
+  id: '/mcp',
+  path: '/mcp',
   getParentRoute: () => rootRouteImport,
 } as any)
 const RegisterRoute = RegisterRouteImport.update({
@@ -95,6 +101,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/healthz': typeof HealthzRoute
   '/login': typeof LoginRoute
+  '/mcp': typeof McpRoute
   '/register': typeof RegisterRoute
   '/api/$': typeof ApiSplatRoute
   '/chat/$conversationId': typeof AuthenicatedChatConversationIdRoute
@@ -109,6 +116,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/healthz': typeof HealthzRoute
   '/login': typeof LoginRoute
+  '/mcp': typeof McpRoute
   '/register': typeof RegisterRoute
   '/api/$': typeof ApiSplatRoute
   '/chat/$conversationId': typeof AuthenicatedChatConversationIdRoute
@@ -125,6 +133,7 @@ export interface FileRoutesById {
   '/_authenicated': typeof AuthenicatedRouteRouteWithChildren
   '/healthz': typeof HealthzRoute
   '/login': typeof LoginRoute
+  '/mcp': typeof McpRoute
   '/register': typeof RegisterRoute
   '/api/$': typeof ApiSplatRoute
   '/_authenicated/chat/$conversationId': typeof AuthenicatedChatConversationIdRoute
@@ -141,6 +150,7 @@ export interface FileRouteTypes {
     | '/'
     | '/healthz'
     | '/login'
+    | '/mcp'
     | '/register'
     | '/api/$'
     | '/chat/$conversationId'
@@ -155,6 +165,7 @@ export interface FileRouteTypes {
     | '/'
     | '/healthz'
     | '/login'
+    | '/mcp'
     | '/register'
     | '/api/$'
     | '/chat/$conversationId'
@@ -170,6 +181,7 @@ export interface FileRouteTypes {
     | '/_authenicated'
     | '/healthz'
     | '/login'
+    | '/mcp'
     | '/register'
     | '/api/$'
     | '/_authenicated/chat/$conversationId'
@@ -186,6 +198,7 @@ export interface RootRouteChildren {
   AuthenicatedRouteRoute: typeof AuthenicatedRouteRouteWithChildren
   HealthzRoute: typeof HealthzRoute
   LoginRoute: typeof LoginRoute
+  McpRoute: typeof McpRoute
   RegisterRoute: typeof RegisterRoute
   ApiSplatRoute: typeof ApiSplatRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
@@ -220,6 +233,13 @@ declare module '@tanstack/react-router' {
       path: '/login'
       fullPath: '/login'
       preLoaderRoute: typeof LoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/mcp': {
+      id: '/mcp'
+      path: '/mcp'
+      fullPath: '/mcp'
+      preLoaderRoute: typeof McpRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/register': {
@@ -312,6 +332,7 @@ const rootRouteChildren: RootRouteChildren = {
   AuthenicatedRouteRoute: AuthenicatedRouteRouteWithChildren,
   HealthzRoute: HealthzRoute,
   LoginRoute: LoginRoute,
+  McpRoute: McpRoute,
   RegisterRoute: RegisterRoute,
   ApiSplatRoute: ApiSplatRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
