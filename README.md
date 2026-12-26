@@ -8,7 +8,7 @@ external agents are part of the roadmap (next phase).
 
 ## Live demo
 
-- URL: `LIVE_URL_TBD`
+- URL: <https://mcp-kb.filixer.uk>
 - Login: `demo@mcp-kb.local` / `demo-password-2027` (seeded defaults; override
   with `SEED_DEMO_EMAIL` / `SEED_DEMO_PASSWORD` before seeding)
 - Seeded data: 4 handbook documents and one cited "Refund window" conversation.
