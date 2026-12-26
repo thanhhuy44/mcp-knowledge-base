@@ -11,7 +11,7 @@ expose the same corpus to external agents.
 - URL: <https://mcp-kb.filixer.uk>
 - Login: `demo@mcp-kb.local` / `demo-password-2027` (seeded defaults; override
   with `SEED_DEMO_EMAIL` / `SEED_DEMO_PASSWORD` before seeding)
-- Seeded data: 4 handbook documents and one cited "Refund window" conversation.
+- Seeded data: 8 handbook documents and one cited "Refund window" conversation.
 - **Providers:** the live demo runs deterministic **mock** providers
   (`mock-hash-v1` embeddings, `mock-extractive-v1` chat) unless the deployer
   configures OpenAI-compatible providers **before the first seed**. No external
@@ -74,9 +74,9 @@ bun run db:seed
 bun dev
 ```
 
-`db:seed` is idempotent and ingests the 4 seeded handbook documents plus a
-cited "Refund window" chat. If you change embedding provider/model, re-ingest
-sources so embeddings match the new identity.
+`db:seed` is idempotent and ingests the 8 seeded handbook documents plus a
+cited "Refund window" chat and one Demo MCP key. If you change embedding
+provider/model, re-ingest sources so embeddings match the new identity.
 
 ## Checks
 

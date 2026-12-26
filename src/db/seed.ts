@@ -25,6 +25,10 @@ export const DEMO_DOCS = [
   { fileName: "plans-pricing.md", title: "Plans & Pricing" },
   { fileName: "sla.md", title: "SLA" },
   { fileName: "rate-limits.md", title: "Rate Limits" },
+  { fileName: "support-hours.md", title: "Support Hours" },
+  { fileName: "data-retention.md", title: "Data Retention" },
+  { fileName: "onboarding.md", title: "Onboarding" },
+  { fileName: "security-2fa.md", title: "Security & 2FA" },
 ] as const satisfies ReadonlyArray<{ fileName: string; title: string }>;
 
 export interface SeedResult {

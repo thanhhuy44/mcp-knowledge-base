@@ -71,6 +71,46 @@ const SEED_DOCS: SeedDocDefinition[] = [
     title: "Rate Limits",
     requiredFacts: ["120 API requests per minute"],
   },
+  {
+    fileName: "support-hours.md",
+    title: "Support Hours",
+    requiredFacts: [
+      "08:00 to 18:00",
+      "24/7 emergency coverage",
+      "09:00 to 17:00 UTC",
+      "December 25",
+    ],
+  },
+  {
+    fileName: "data-retention.md",
+    title: "Data Retention",
+    requiredFacts: [
+      "90 days",
+      "365 days",
+      "7 years",
+      "30-day recovery grace period",
+    ],
+  },
+  {
+    fileName: "onboarding.md",
+    title: "Onboarding",
+    requiredFacts: [
+      "United States",
+      "European Union",
+      "within 3 business days",
+      "MCP Keys",
+    ],
+  },
+  {
+    fileName: "security-2fa.md",
+    title: "Security & 2FA",
+    requiredFacts: [
+      "10 single-use recovery codes",
+      "14 days",
+      "TOTP",
+      "TLS 1.2",
+    ],
+  },
 ];
 
 const REFUND_QUESTION = "How long do customers have to request a refund?";
@@ -203,8 +243,8 @@ afterAll(async () => {
 });
 
 describe("seed handbook docs", () => {
-  it("ships four exact Markdown docs within 150-500 words with distinct facts", async () => {
-    expect(SEED_DOCS).toHaveLength(4);
+  it("ships all eight Markdown handbook docs within 150-500 words with distinct facts", async () => {
+    expect(SEED_DOCS).toHaveLength(8);
     const bodies = new Map<string, string>();
 
     for (const doc of SEED_DOCS) {
@@ -233,6 +273,12 @@ describe("seed handbook docs", () => {
     expect(bodies.get("plans-pricing.md")).not.toContain("99.9%");
     expect(bodies.get("sla.md")).not.toContain("120 API requests per minute");
     expect(bodies.get("rate-limits.md")).not.toContain("$19");
+    expect(bodies.get("support-hours.md")).not.toContain("99.9%");
+    expect(bodies.get("data-retention.md")).not.toContain(
+      "120 API requests per minute",
+    );
+    expect(bodies.get("onboarding.md")).not.toContain("TLS 1.2");
+    expect(bodies.get("security-2fa.md")).not.toContain("365 days");
   });
 });
 
@@ -260,7 +306,7 @@ describe("seedDatabase", () => {
     expect(result.workspaceId).toMatch(
       /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu,
     );
-    expect(result.sourceCount).toBe(4);
+    expect(result.sourceCount).toBe(8);
     expect(result.conversationId).toMatch(
       /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu,
     );
@@ -295,7 +341,7 @@ describe("seedDatabase", () => {
       .select()
       .from(active.schema.sources)
       .where(eq(active.schema.sources.workspaceId, result.workspaceId));
-    expect(sourceRows).toHaveLength(4);
+    expect(sourceRows).toHaveLength(8);
     expect(sourceRows.map((source) => source.title).sort()).toEqual(
       SEED_DOCS.map((doc) => doc.title).sort(),
     );
@@ -323,7 +369,7 @@ describe("seedDatabase", () => {
       .select()
       .from(active.schema.chunks)
       .where(eq(active.schema.chunks.workspaceId, result.workspaceId));
-    expect(chunkRows.length).toBeGreaterThanOrEqual(4);
+    expect(chunkRows.length).toBeGreaterThanOrEqual(8);
 
     for (const source of sourceRows) {
       const sourceChunks = chunkRows.filter(
@@ -482,7 +528,7 @@ describe("seedDatabase", () => {
     expect(firstCounts).toEqual({
       users: 1,
       workspaces: 1,
-      sources: 4,
+      sources: 8,
       chunks: firstCounts.chunks,
       conversations: 1,
       messages: 2,
@@ -501,7 +547,7 @@ describe("seedDatabase", () => {
       .select()
       .from(active.schema.sources)
       .where(eq(active.schema.sources.workspaceId, secondResult.workspaceId));
-    expect(secondSourceRows).toHaveLength(4);
+    expect(secondSourceRows).toHaveLength(8);
     expect(secondSourceRows.map((source) => source.id).sort()).toEqual(
       firstSourceRows.map((source) => source.id).sort(),
     );
