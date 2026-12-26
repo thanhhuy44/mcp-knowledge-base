@@ -6,6 +6,7 @@ import { getChatProvider, getEmbeddingProvider } from "@/lib/ai/providers";
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
 });
 
 describe("provider factory", () => {
@@ -49,26 +50,111 @@ describe("provider factory", () => {
     });
   });
 
-  it("throws an explicit not-implemented error for an openai-compatible embedding provider", () => {
+  it("builds an openai-compatible embedding provider from env", () => {
     vi.stubEnv("EMBEDDING_PROVIDER", "openai-compatible");
     vi.stubEnv("CHAT_PROVIDER", "mock");
+    vi.stubEnv("EMBEDDING_BASE_URL", "https://api.example.test/v1");
+    vi.stubEnv("EMBEDDING_API_KEY", "test-key");
+    vi.stubEnv("EMBEDDING_MODEL", "embed-model");
 
-    expect(() => getEmbeddingProvider()).toThrow(
-      new Error(
-        "The openai-compatible embedding provider is not implemented yet",
-      ),
-    );
+    const provider = getEmbeddingProvider();
+
+    expect(provider).not.toBe(mockEmbeddingProvider);
+    expect(provider.identity).toEqual({
+      provider: "openai-compatible",
+      model: "embed-model",
+    });
     expect(getChatProvider()).toBe(mockChatProvider);
   });
 
-  it("throws an explicit not-implemented error for an openai-compatible chat provider", () => {
+  it("builds an openai-compatible chat provider from env with configured max tokens", async () => {
     vi.stubEnv("EMBEDDING_PROVIDER", "mock");
     vi.stubEnv("CHAT_PROVIDER", "openai-compatible");
-
-    expect(() => getChatProvider()).toThrow(
-      new Error("The openai-compatible chat provider is not implemented yet"),
+    vi.stubEnv("CHAT_BASE_URL", "https://api.example.test/v1/");
+    vi.stubEnv("CHAT_API_KEY", "chat-key");
+    vi.stubEnv("CHAT_MODEL", "chat-model");
+    vi.stubEnv("CHAT_MAX_OUTPUT_TOKENS", "123");
+    let capturedBody: unknown;
+    const fetchMock = vi.fn(
+      async (_url: string, init?: RequestInit): Promise<Response> => {
+        capturedBody =
+          typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
+        return new Response(
+          JSON.stringify({ choices: [{ message: { content: "ok" } }] }),
+          { status: 200 },
+        );
+      },
     );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const provider = getChatProvider();
+    expect(provider).not.toBe(mockChatProvider);
+    expect(provider.identity).toEqual({
+      provider: "openai-compatible",
+      model: "chat-model",
+    });
+
+    const result = await provider.complete({
+      system: "System",
+      messages: [{ role: "user", content: "Hi" }],
+    });
+    expect(result).toEqual({ text: "ok" });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(capturedBody).toMatchObject({
+      model: "chat-model",
+      temperature: 0,
+      max_tokens: 123,
+      messages: [
+        { role: "system", content: "System" },
+        { role: "user", content: "Hi" },
+      ],
+    });
     expect(getEmbeddingProvider()).toBe(mockEmbeddingProvider);
+  });
+
+  it("requires embedding base URL, API key, and model for openai-compatible", () => {
+    vi.stubEnv("EMBEDDING_PROVIDER", "openai-compatible");
+    vi.stubEnv("EMBEDDING_BASE_URL", "");
+    vi.stubEnv("EMBEDDING_API_KEY", "test-key");
+    vi.stubEnv("EMBEDDING_MODEL", "embed-model");
+    expect(() => getEmbeddingProvider()).toThrow(
+      /EMBEDDING_BASE_URL is required/,
+    );
+
+    vi.stubEnv("EMBEDDING_BASE_URL", "https://api.example.test/v1");
+    vi.stubEnv("EMBEDDING_API_KEY", "");
+    expect(() => getEmbeddingProvider()).toThrow(
+      /EMBEDDING_API_KEY is required/,
+    );
+
+    vi.stubEnv("EMBEDDING_API_KEY", "test-key");
+    vi.stubEnv("EMBEDDING_MODEL", "");
+    expect(() => getEmbeddingProvider()).toThrow(/EMBEDDING_MODEL is required/);
+  });
+
+  it("requires chat base URL, API key, and model for openai-compatible", () => {
+    vi.stubEnv("CHAT_PROVIDER", "openai-compatible");
+    vi.stubEnv("CHAT_BASE_URL", "");
+    vi.stubEnv("CHAT_API_KEY", "chat-key");
+    vi.stubEnv("CHAT_MODEL", "chat-model");
+    expect(() => getChatProvider()).toThrow(/CHAT_BASE_URL is required/);
+
+    vi.stubEnv("CHAT_BASE_URL", "https://api.example.test/v1");
+    vi.stubEnv("CHAT_API_KEY", "");
+    expect(() => getChatProvider()).toThrow(/CHAT_API_KEY is required/);
+
+    vi.stubEnv("CHAT_API_KEY", "chat-key");
+    vi.stubEnv("CHAT_MODEL", "");
+    expect(() => getChatProvider()).toThrow(/CHAT_MODEL is required/);
+  });
+
+  it("validates and defaults CHAT_MAX_OUTPUT_TOKENS", async () => {
+    vi.stubEnv("CHAT_PROVIDER", "openai-compatible");
+    vi.stubEnv("CHAT_BASE_URL", "https://api.example.test/v1");
+    vi.stubEnv("CHAT_API_KEY", "chat-key");
+    vi.stubEnv("CHAT_MODEL", "chat-model");
+    vi.stubEnv("CHAT_MAX_OUTPUT_TOKENS", "invalid");
+    expect(() => getChatProvider()).toThrow(/CHAT_MAX_OUTPUT_TOKENS/);
   });
 
   it("throws an explicit validation error for an invalid embedding provider", () => {
