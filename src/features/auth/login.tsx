@@ -25,6 +25,12 @@ import { Input } from "@/components/ui/input";
 import { type LoginFormValues, loginSchema } from "@/features/auth/schema";
 import { authClient } from "@/lib/auth/client";
 
+const inputClassName = "h-11 bg-card px-3 focus-visible:ring-ring dark:bg-card";
+const submitButtonClassName =
+  "h-11 w-full text-base focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card";
+const footerLinkClassName =
+  "font-medium text-primary underline underline-offset-4 hover:decoration-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
+
 export const LoginPage = (): React.ReactNode => {
   const navigate = useNavigate();
 
@@ -54,11 +60,17 @@ export const LoginPage = (): React.ReactNode => {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center p-4">
-      <Card className="w-full max-w-sm">
-        <CardHeader>
-          <CardTitle>Sign In</CardTitle>
-          <CardDescription>
+    <div className="flex min-h-screen items-center justify-center bg-background px-4 py-8 text-foreground sm:px-6 sm:py-10">
+      <Card className="w-full max-w-sm border-t-2 border-primary ring-border">
+        <CardHeader className="gap-1.5">
+          <CardTitle
+            role="heading"
+            aria-level={1}
+            className="text-xl font-semibold tracking-tight"
+          >
+            Sign In
+          </CardTitle>
+          <CardDescription className="leading-6">
             Enter your email and password to access your account.
           </CardDescription>
         </CardHeader>
@@ -80,6 +92,7 @@ export const LoginPage = (): React.ReactNode => {
                         type="email"
                         placeholder="name@example.com"
                         autoComplete="email"
+                        className={inputClassName}
                         {...field}
                       />
                     </FormControl>
@@ -99,6 +112,7 @@ export const LoginPage = (): React.ReactNode => {
                         type="password"
                         placeholder="••••••••"
                         autoComplete="current-password"
+                        className={inputClassName}
                         {...field}
                       />
                     </FormControl>
@@ -109,7 +123,7 @@ export const LoginPage = (): React.ReactNode => {
 
               <Button
                 type="submit"
-                className="w-full"
+                className={submitButtonClassName}
                 disabled={form.formState.isSubmitting}
               >
                 {form.formState.isSubmitting ? "Signing in..." : "Sign In"}
@@ -120,10 +134,7 @@ export const LoginPage = (): React.ReactNode => {
         <CardFooter>
           <p className="w-full text-center text-muted-foreground text-sm">
             Don&apos;t have an account?{" "}
-            <Link
-              to="/register"
-              className="font-medium text-primary underline underline-offset-4 hover:opacity-80"
-            >
+            <Link to="/register" className={footerLinkClassName}>
               Sign up
             </Link>
           </p>

@@ -28,6 +28,12 @@ import {
 } from "@/features/auth/schema";
 import { authClient } from "@/lib/auth/client";
 
+const inputClassName = "h-11 bg-card px-3 focus-visible:ring-ring dark:bg-card";
+const submitButtonClassName =
+  "h-11 w-full text-base focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card";
+const footerLinkClassName =
+  "font-medium text-primary underline underline-offset-4 hover:decoration-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
+
 export const Register = (): React.ReactNode => {
   const navigate = useNavigate();
 
@@ -58,11 +64,17 @@ export const Register = (): React.ReactNode => {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center p-4">
-      <Card className="w-full max-w-sm">
-        <CardHeader>
-          <CardTitle>Create an account</CardTitle>
-          <CardDescription>
+    <div className="flex min-h-screen items-center justify-center bg-background px-4 py-8 text-foreground sm:px-6 sm:py-10">
+      <Card className="w-full max-w-sm border-t-2 border-primary ring-border">
+        <CardHeader className="gap-1.5">
+          <CardTitle
+            role="heading"
+            aria-level={1}
+            className="text-xl font-semibold tracking-tight"
+          >
+            Create an account
+          </CardTitle>
+          <CardDescription className="leading-6">
             Enter your information below to create your account.
           </CardDescription>
         </CardHeader>
@@ -83,6 +95,7 @@ export const Register = (): React.ReactNode => {
                       <Input
                         placeholder="John Doe"
                         autoComplete="name"
+                        className={inputClassName}
                         {...field}
                       />
                     </FormControl>
@@ -102,6 +115,7 @@ export const Register = (): React.ReactNode => {
                         type="email"
                         placeholder="name@example.com"
                         autoComplete="email"
+                        className={inputClassName}
                         {...field}
                       />
                     </FormControl>
@@ -121,6 +135,7 @@ export const Register = (): React.ReactNode => {
                         type="password"
                         placeholder="••••••••"
                         autoComplete="new-password"
+                        className={inputClassName}
                         {...field}
                       />
                     </FormControl>
@@ -140,6 +155,7 @@ export const Register = (): React.ReactNode => {
                         type="password"
                         placeholder="••••••••"
                         autoComplete="new-password"
+                        className={inputClassName}
                         {...field}
                       />
                     </FormControl>
@@ -150,7 +166,7 @@ export const Register = (): React.ReactNode => {
 
               <Button
                 type="submit"
-                className="w-full"
+                className={submitButtonClassName}
                 disabled={form.formState.isSubmitting}
               >
                 {form.formState.isSubmitting
@@ -163,10 +179,7 @@ export const Register = (): React.ReactNode => {
         <CardFooter>
           <p className="w-full text-center text-muted-foreground text-sm">
             Already have an account?{" "}
-            <Link
-              to="/login"
-              className="font-medium text-primary underline underline-offset-4 hover:opacity-80"
-            >
+            <Link to="/login" className={footerLinkClassName}>
               Sign in
             </Link>
           </p>

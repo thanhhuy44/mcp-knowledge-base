@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
 
 export const LandingPage = (): React.ReactNode => {
   return (
-    <main className="flex min-h-screen items-center bg-background px-6 py-12 sm:px-8 lg:py-20">
+    <main className="flex min-h-screen items-center bg-background px-6 py-12 text-foreground sm:px-8 lg:py-20">
       <div className="mx-auto grid w-full max-w-6xl items-center gap-10 sm:gap-12 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)] lg:gap-16">
         <section aria-labelledby="landing-heading" className="max-w-xl">
           <h1
@@ -14,7 +14,7 @@ export const LandingPage = (): React.ReactNode => {
           >
             Ask your docs. See the source.
           </h1>
-          <p className="mt-5 max-w-lg text-base leading-7 text-muted-foreground">
+          <p className="mt-5 max-w-lg text-pretty text-base leading-7 text-muted-foreground sm:text-lg sm:leading-8">
             A knowledge base for asking questions about your documents and
             checking the passages behind the answers.
           </p>
@@ -31,7 +31,7 @@ export const LandingPage = (): React.ReactNode => {
           </div>
         </section>
 
-        <figure className="rounded-xl border bg-card p-5 text-card-foreground sm:p-6">
+        <figure className="rounded-2xl border border-border bg-card p-5 text-card-foreground sm:p-6">
           <figcaption className="text-sm font-medium tracking-wide text-muted-foreground">
             Example
           </figcaption>
@@ -44,16 +44,16 @@ export const LandingPage = (): React.ReactNode => {
                 How long do customers have to request a refund?
               </p>
             </div>
-            <div className="border-t pt-5">
+            <div className="border-t border-border pt-5">
               <span className="block text-sm font-medium text-muted-foreground">
                 Answer
               </span>
               <p className="mt-1 text-base leading-7">
                 Customers can request a refund within 30 days of purchase.{" "}
-                <span className="font-medium text-primary">[1]</span>
+                <span className="font-semibold text-primary">[1]</span>
               </p>
             </div>
-            <div className="rounded-lg border bg-muted/40 p-4">
+            <div className="rounded-lg border-y border-r border-border border-l-2 border-l-primary bg-muted/40 p-4">
               <span className="block text-sm font-medium text-muted-foreground">
                 Source [1]
               </span>
