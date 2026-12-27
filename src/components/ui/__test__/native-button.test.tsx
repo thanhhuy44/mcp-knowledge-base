@@ -10,8 +10,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import * as ContextModule from "@/features/todo/context";
-import { UpsertTodo } from "@/features/todo/modals/upsert";
 
 const nativeButtonHits = (
   spy: ReturnType<typeof vi.spyOn>,
@@ -47,48 +45,43 @@ describe("nativeButton warning repro", () => {
     expect(nativeButtonHits(spy)).toHaveLength(0);
   });
 
-  it("UpsertTodo with opened status select does not warn", async () => {
+  it("Select opened by user interaction does not warn", async () => {
     const user = userEvent.setup();
-    vi.spyOn(ContextModule, "useTodoContext").mockReturnValue({
-      action: "create",
-      setAction: vi.fn(),
-      selectedTodo: null,
-      setSelectedTodo: vi.fn(),
-      listQuery: {} as never,
-      createMutation: { mutate: vi.fn(), isPending: false } as never,
-      updateMutation: { mutate: vi.fn(), isPending: false } as never,
-      deleteMutation: {} as never,
-    });
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
 
-    render(<UpsertTodo />);
+    render(
+      <Select defaultValue="a">
+        <SelectTrigger>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="a">A</SelectItem>
+          <SelectItem value="b">B</SelectItem>
+        </SelectContent>
+      </Select>,
+    );
+
     await user.click(screen.getByRole("combobox"));
 
     await waitFor(() => {
-      expect(
-        screen.getByRole("option", { name: "Draft" }),
-      ).toBeInTheDocument();
+      expect(screen.getByRole("option", { name: "B" })).toBeInTheDocument();
     });
     expect(nativeButtonHits(spy)).toHaveLength(0);
   });
 
   it("Button with render=<a> does not warn and renders the anchor", () => {
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
-    render(<Button render={<a href="/todos">Todos</a>} />);
-    const anchor = screen.getByRole("button", { name: "Todos" });
+    render(<Button render={<a href="/login">Sign in</a>} />);
+    const anchor = screen.getByRole("button", { name: "Sign in" });
     expect(anchor.tagName).toBe("A");
-    expect(anchor).toHaveAttribute("href", "/todos");
+    expect(anchor).toHaveAttribute("href", "/login");
     expect(nativeButtonHits(spy)).toHaveLength(0);
   });
 
   it("Button with render=<button> does not warn", () => {
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
     render(
-      <Button
-        render={
-          <button type="button">Native</button>
-        }
-      />,
+      <Button render={<button type="button">Native</button>} />,
     );
     expect(
       screen.getByRole("button", { name: "Native" }),

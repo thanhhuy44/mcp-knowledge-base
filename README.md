@@ -1,293 +1,312 @@
-# template-start
+# MCP Knowledge Base
 
-Fullstack TanStack Start template: React 19, type-safe oRPC API, Drizzle ORM
-(PostgreSQL), better-auth authentication, Shadcn UI and Tailwind CSS v4.
+MCP Knowledge Base turns a workspace's documents into a cited RAG chat
+assistant and exposes the same corpus to external AI agents through an
+authenticated MCP Streamable HTTP server at `/mcp`. Sources are ingested in the
+background: text is extracted from PDF, Markdown, TXT, pasted text, or a single
+web page, then normalized, chunked, embedded, and stored in PostgreSQL 16 with
+pgvector. Chat answers cite the exact retrieved chunks, and MCP tools search
+and read the same workspace-scoped corpus.
 
-## Tech Stack
+## Live demo
 
-| Layer        | Technology                                                  |
-| ------------ | ----------------------------------------------------------- |
-| Framework    | [TanStack Start](https://tanstack.com/start) + React 19     |
-| Routing      | [TanStack Router](https://tanstack.com/router) (file-based) |
-| Server state | [TanStack Query](https://tanstack.com/query) + oRPC         |
-| API          | [oRPC](https://orpc.unnoq.com) (RPC + OpenAPI)              |
-| Database     | [Drizzle ORM](https://orm.drizzle.team) + PostgreSQL        |
-| Auth         | [better-auth](https://www.better-auth.com)                  |
-| UI           | [Shadcn UI](https://ui.shadcn.com) (Base UI, `base-nova`)   |
-| Styling      | [Tailwind CSS v4](https://tailwindcss.com)                  |
-| Forms        | react-hook-form + zod                                       |
-| Testing      | [Vitest](https://vitest.dev) + Testing Library              |
+- URL: <https://mcp-kb.filixer.uk>
+- Login: `demo@mcp-kb.local` / `demo-password-2027` (seeded defaults; override
+  with `SEED_DEMO_EMAIL` / `SEED_DEMO_PASSWORD` before seeding)
+- Seeded data: 8 fictional Acme Cloud handbook documents (Plans & Pricing,
+  Refund Policy, SLA, Rate Limits, Support Hours, Data Retention, Onboarding,
+  Security & 2FA), one cited **Refund window** conversation, and one
+  **Demo MCP key**.
+- **Providers used live:** deterministic **mock** providers —
+  `mock-hash-v1` embeddings (1536-dim) and `mock-extractive-v1` chat. No
+  external AI API keys are configured. The deployer can switch to
+  `openai-compatible` providers before the first seed; changing the embedding
+  provider/model later requires re-ingesting every source.
+- The seeded `Demo MCP key` plaintext was printed once to the deploy logs and
+  is never stored in plaintext or committed to the repo. Create additional
+  keys at `/keys` — the full key is shown only once.
 
-## Requirements
+### Screenshots
 
-- [Bun](https://bun.sh) (package manager and script runner)
-- PostgreSQL 14+ (only for database-backed features)
+Sources loaded in the live demo workspace:
 
-## Getting Started
+![Sources list showing eight ready handbook documents](docs/screenshots/sources.png)
 
-```bash
-# 1. Install dependencies
-bun install
+Seeded chat answer with a clickable citation card:
 
-# 2. Configure environment
-cp .env.example .env.local
-bunx @better-auth/cli secret   # paste the value into BETTER_AUTH_SECRET
+![Cited chat answer for the Refund window conversation](docs/screenshots/chat.png)
 
-# 3. Create the database tables
-bun run db:generate            # generate SQL migrations from src/db/schema
-bun run db:migrate             # apply pending migrations
+## Features
 
-# 4. Start the dev server on http://localhost:3000
-bun dev
-```
-
-`.env.local` is gitignored. Use `.env.local` for local secrets and `.env` for
-shared defaults — `drizzle.config.ts` loads `.env.local` first, then `.env`.
-
-## Commands
-
-| Command                 | Description                               |
-| ----------------------- | ----------------------------------------- |
-| `bun dev`               | Dev server on port 3000                   |
-| `bun run build`         | Production build                          |
-| `bun run start`         | Run the built server                      |
-| `bun run lint`          | ESLint                                    |
-| `bun run format`        | Prettier write + ESLint fix               |
-| `bun run check`         | Prettier check only                       |
-| `bun run test`          | Run all unit tests (Vitest)               |
-| `bun run test:watch`    | Vitest watch mode                         |
-| `bun run test:coverage` | Vitest with coverage                      |
-| `bun run db:generate`   | Generate migrations from schema changes   |
-| `bun run db:migrate`    | Apply pending migrations                  |
-| `bun run db:push`       | Push schema directly to the DB (dev only) |
-| `bun run db:studio`     | Drizzle Studio GUI                        |
-
-## Project Structure
-
-```
-src/
-├── routes/                     # File-based routes (thin: routing, loaders, search params)
-│   ├── __root.tsx              # Root document shell, global providers, devtools, Toaster
-│   ├── index.tsx               # Landing page
-│   ├── login.tsx               # Login page
-│   ├── register.tsx            # Registration page
-│   ├── _authenicated/          # Pathless layout guard (auth required)
-│   │   ├── route.tsx           # beforeLoad session check → redirect to /login
-│   │   └── todos/index.tsx     # /todos: search-schema validation + loader prefetch
-│   ├── api.$.ts                # OpenAPI handler at /api (auto-generated docs)
-│   ├── api.rpc.$.ts            # oRPC RPC handler at /api/rpc
-│   └── api/auth/$.ts           # better-auth catch-all handler
-├── features/                   # Feature modules (see "Feature Modules" below)
-│   ├── auth/                   # login.tsx, register.tsx, schema.ts, __test__/
-│   └── todo/                   # Canonical reference feature
-├── orpc/
-│   ├── router/                 # Procedure definitions (todo.ts) + index.ts barrel
-│   ├── procedure.ts            # publicProcedure / protectedProcedure middleware
-│   └── client.ts               # Isomorphic client + TanStack Query utils (`orpc`)
-├── db/
-│   ├── schema/                 # One file per table, barrel-exported from index.ts
-│   └── index.ts                # Drizzle client instance
-├── lib/
-│   ├── auth/                   # index.ts (server), client.ts, functions.ts (server fns)
-│   └── utils.ts                # cn() helper
-├── components/
-│   ├── ui/                     # Shadcn primitives
-│   ├── root-provider.tsx       # QueryClient factory
-│   └── devtools.tsx            # TanStack Query devtools panel
-├── test/                       # Vitest setup + shared test utils
-├── env.ts                      # Type-safe env via @t3-oss/env-core
-├── router.tsx                  # Router instance + SSR query integration
-└── styles.css                  # Tailwind v4 + Shadcn theme tokens
-```
+- **Auth & workspace isolation:** email/password via better-auth; each user
+  gets one personal workspace; every source, chunk, conversation, message and
+  API key is scoped to that workspace (cross-workspace access returns 404).
+- **Sources:** Upload PDF/Markdown/TXT (≤10 MB), paste text (≤1,000,000
+  characters), or fetch one HTTP(S) URL (≤2 MB, HTML/plain text/Markdown,
+  SSRF-guarded). Sources have status `pending → processing → ready | failed`;
+  failed sources can be retried.
+- **Background ingestion:** an in-process Nitro worker claims jobs with
+  `FOR UPDATE SKIP LOCKED`, reclaims stale locks older than 2 minutes, retries
+  failures up to `INGEST_MAX_ATTEMPTS` with exponential backoff
+  (`INGEST_RETRY_BASE_MS * 4^(attempts-1)`), keeps uploaded bytes across
+  retries, and clears them only when ingestion succeeds.
+- **Retrieval & chat:** workspace-scoped cosine similarity over pgvector HNSW,
+  default top 6 chunks / 6,000-character context cap, last 6 messages of
+  conversation history, safe Markdown rendering with clickable citations,
+  atomic persistence of question + answer, no ready sources → fixed response
+  without calling the chat provider.
+- **MCP server:** stateless Streamable HTTP at `/mcp` with exactly 3 tools:
+  `search_docs`, `get_source` (40,000-char text cap with `truncated` flag),
+  and `list_sources`. Bearer workspace API key auth — missing, invalid, or
+  revoked keys return HTTP 401 `{"error":"invalid_api_key"}`. Request bodies
+  over 256 KB are rejected with HTTP 413.
+- **MCP keys UI:** list active/revoked keys (name, prefix, created, last used),
+  create name → one-time reveal with copy key / copy config, revoke confirm,
+  and per-active-key `Copy config` using an `<api-key>` placeholder.
+- **Ops:** `/healthz` checks PostgreSQL (`SELECT 1`) and returns `{ok:true}`;
+  Dockerfile, CI, healthcheck, idempotent seed, and Playwright e2e.
 
 ## Architecture
 
-### Routing (TanStack Router)
-
-Routes are files in `src/routes/`. `src/routeTree.gen.ts` is generated — do not
-edit it. Route files stay **thin**: they own routing, loaders, `validateSearch`
-and page assembly only; domain logic lives in `src/features/<name>/`.
-
-Protected routes use the pathless layout guard at `src/routes/_authenicated/`
-(the spelling is legacy — keep it when adding nested pages). Its `beforeLoad`
-calls the `getSession` server function and redirects to `/login` when there is
-no session.
-
-Search params are validated with Zod and used as the single source of truth for
-pagination, filtering and search:
-
-```tsx
-export const Route = createFileRoute("/_authenicated/todos/")({
-  validateSearch: todoSearchSchema,
-  loaderDeps: ({ search }) => search,
-  loader: async ({ deps, context }) => {
-    await context.queryClient.query(
-      orpc.todo.getAll.queryOptions({ input: deps }),
-    );
-  },
-  component: TodosPage,
-});
+```mermaid
+flowchart LR
+  Browser["Browser UI<br/>Sources · Chat · MCP Keys"] --> App["TanStack Start + oRPC"]
+  Agent["External MCP client"] -->|"POST /mcp<br/>Bearer workspace key"| Mcp["/mcp Streamable HTTP<br/>stateless per request"]
+  App --> Retrieval["Workspace-scoped retrieval"]
+  Mcp --> Retrieval
+  App --> DB[(PostgreSQL 16 + pgvector)]
+  Worker["Nitro in-process worker"] --> DB
+  DB -->|"queued job"| Worker
+  Worker --> Extract["Extract<br/>paste · PDF · MD · TXT · URL(SSRF guard)"]
+  Extract --> Chunk["Normalize + chunk<br/>≤1200 chars, 200 overlap"]
+  Chunk --> Embed["Embed batches of 64<br/>mock or OpenAI-compatible"]
+  Embed --> DB
+  Retrieval --> DB
+  App -->|"API keys hashed SHA-256"| DB
 ```
 
-### Feature Modules
+- `sources` → `chunks` (vector(1536), HNSW cosine index) → `ingestion_jobs`.
+- `conversations` → `messages` (citations + retrieved chunk ids JSONB).
+- `api_keys` store name, 12-char prefix, SHA-256 hash, last used, revoked at.
+- Chat and MCP tools share `retrieveChunks()`: filters by workspace, ready
+  sources, and the current embedding identity (`provider` + `model`).
 
-All feature modules in `src/features/<feature_name>/` follow the canonical
-pattern implemented by `src/features/todo/`:
+## MCP endpoint
 
-```
-src/features/<feature_name>/
-├── index.tsx                  # Page assembly inside ContextProvider
-├── context/index.tsx          # ALL queries, mutations and UI state (action, selected<Item>)
-├── components/                # In-page views (header, filter, table)
-├── modals/                    # Overlay dialogs (upsert, delete-confirm)
-└── __test__/                  # Unit tests mocking the feature context
-```
+- URL: `https://mcp-kb.filixer.uk/mcp`
+- Transport: Streamable HTTP, stateless (fresh SDK server + transport per
+  request), JSON responses, `Authorization: Bearer <key>`.
+- Tools (exactly three), all returning JSON serialized as MCP text content:
 
-Key rules:
+| Tool           | Input                                                                       | Output                                                                                                           |
+| -------------- | --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `search_docs`  | `{ query: string (1–2000), topK?: int (1–10, default 5), sourceId?: uuid }` | `{ results: [{ chunkId, sourceId, sourceTitle, sourceUrl, content, similarity }], message? }`                    |
+| `get_source`   | `{ sourceId: uuid }`                                                        | `{ id, title, kind, sourceUrl, status, chunkCount, updatedAt, text, truncated }` (`text` capped at 40,000 chars) |
+| `list_sources` | `{}` (arguments may be omitted)                                             | `{ sources: [{ id, title, kind, status, chunkCount, sourceUrl, updatedAt }] }` ordered by `updatedAt` desc       |
 
-- **One context per feature.** Components never call `useQuery` / `useMutation`
-  directly — they read everything from `use<Feature>Context()`.
-- **Action-driven UI.** `type Action = null | "create" | "update" | "delete"`
-  plus `selected<Item>` controls which modal is open. Mutations reset both and
-  invalidate `orpc.<feature>.getAll.key()` on success.
-- **Single upsert modal.** Create and edit share `modals/upsert.tsx`, with a
-  unified schema, `form.reset()` when opening, and `isEditing` derived from
-  `action` and `selected<Item>`.
-- **URL-first filters.** Search input is debounced (500 ms) before navigating,
-  and every filter change resets the page to `1`.
-- **Tests are mandatory.** Every component and modal gets a test in `__test__/`
-  that spies on `use<Feature>Context` — no network or MSW mocks.
+### Client configuration
 
-See `.opencode/rules/feature-pattern.md` for the full specification and
-`.opencode/rules/testing-rules.md` for the testing contract.
+Create a key at `/keys` and replace `<key>`. Most MCP clients that accept
+remote HTTP servers use an `mcpServers` block like this in their MCP config:
 
-### API Layer (oRPC)
-
-- `src/orpc/router/*.ts` — procedures with Zod input validation.
-- `src/orpc/procedure.ts` — `publicProcedure` and `protectedProcedure` (session
-  check that injects `user` and `session` into the context).
-- `src/orpc/client.ts` — isomorphic client: calls the router directly on the
-  server, `RPCLink` fetch on the client. Exports `client` (raw) and `orpc`
-  (TanStack Query utils: `.queryOptions()`, `.mutationOptions()`, `.key()`).
-- Handlers: `/api/rpc` (RPC) and `/api` (OpenAPI + interactive docs).
-
-Example procedure:
-
-```ts
-export const todoRouter = {
-  getAll: protectedProcedure
-    .input(
-      z.object({
-        page: z.number().int().positive().optional().default(1),
-        limit: z.number().int().positive().max(100).optional().default(10),
-        search: z.string().optional(),
-        status: todoStatusEnum.optional(),
-      }),
-    )
-    .handler(async ({ input, context }) => {
-      // ...drizzle query scoped to context.user.id
-      return { data, pagination: { page, limit, total } };
-    }),
-};
+```json
+{
+  "mcpServers": {
+    "mcp-kb": {
+      "type": "http",
+      "url": "https://mcp-kb.filixer.uk/mcp",
+      "headers": {
+        "Authorization": "Bearer <key>"
+      }
+    }
+  }
+}
 ```
 
-### Database (Drizzle ORM + PostgreSQL)
+This is the same JSON shape shown in the app's reveal modal (the reveal modal
+embeds the one-time key; existing keys use `<api-key>` when copying config).
+Config field locations can differ between client versions (for example Claude,
+Cursor, and OpenCode each load MCP servers from their own config file), so
+place the `mcpServers` entry in the location documented by your client.
 
-- One file per table/module in `src/db/schema/`, re-exported from
-  `src/db/schema/index.ts`; `relations.ts` holds table relations.
-- `src/db/index.ts` exposes the Drizzle client (`db`).
-- `drizzle/` contains generated migrations; `drizzle.config.ts` points at
-  `./src/db/schema/*.ts` and reads `DATABASE_URL`.
-- Infer types from the schema instead of duplicating them:
-  `typeof todo.$inferSelect` / `$inferInsert`.
+**Tested clients:** verified against the live endpoint with **MCP Inspector
+CLI 2.20.0** (`@modelcontextprotocol/inspector`: initialize, `tools/list`,
+`tools/call search_docs`) and with the official MCP TypeScript SDK 1.32.3
+client (`Client` + `StreamableHTTPClientTransport`: handshake, `tools/list`,
+and all three `tools/call` operations). Claude, Cursor, and OpenCode have not
+been manually verified with this endpoint.
 
-### Authentication (better-auth)
+## Local development
 
-- `src/lib/auth/index.ts` — server config: Drizzle adapter (PostgreSQL), UUID
-  ids, email + password, `tanstackStartCookies()` plugin.
-- `src/lib/auth/client.ts` — `authClient` for the browser
-  (`authClient.useSession()`).
-- `src/lib/auth/functions.ts` — `getSession` / `ensureSession` server functions.
-- `src/routes/api/auth/$.ts` — auth catch-all handler.
-- Auth feature UI lives in `src/features/auth/` (login, register, zod schemas).
-
-Regenerate auth tables after changing the config:
+Requires Bun 1.4.5 and PostgreSQL 16 with pgvector.
 
 ```bash
-bunx @better-auth/cli generate --config src/lib/auth/index.ts
-bun run db:generate
+docker run --name mcp-kb-pg \
+  -e POSTGRES_USER=postgres \
+  -e POSTGRES_PASSWORD=postgres \
+  -e POSTGRES_DB=mcp_knowledge_base \
+  -p 5432:5432 -d pgvector/pgvector:pg16
+
+cp .env.example .env.local   # set DATABASE_URL and BETTER_AUTH_SECRET
+bun install --frozen-lockfile
 bun run db:migrate
+bun run db:seed
+bun dev
 ```
 
-### Environment Variables
+`db:seed` is idempotent: it creates the demo user/workspace, ingests the 8
+Markdown handbook docs through the real extraction/chunk/embedding pipeline,
+creates the cited "Refund window" conversation, and creates one `Demo MCP key`
+whose plaintext is printed once to stdout (never stored). Re-running the seed
+does not duplicate rows or reprint the key.
 
-`src/env.ts` validates variables with `@t3-oss/env-core`:
-
-| Variable             | Scope  | Purpose                                  |
-| -------------------- | ------ | ---------------------------------------- |
-| `DATABASE_URL`       | server | PostgreSQL connection string             |
-| `BETTER_AUTH_SECRET` | server | Session signing secret                   |
-| `BETTER_AUTH_URL`    | server | Public base URL of the app               |
-| `SERVER_URL`         | server | Optional server URL                      |
-| `VITE_APP_TITLE`     | client | Optional app title (`VITE_` prefix only) |
-| `PORT`               | server | Port used by the production server       |
-
-Client variables must be prefixed with `VITE_` and are read from
-`import.meta.env`; server variables come from `process.env`.
-
-### UI & Styling
-
-- `components.json` — Shadcn CLI config (`base-nova` style, Base UI primitives,
-  `@/components` aliases).
-- `src/components/ui/` — Shadcn primitives; add more with:
-
-  ```bash
-  bunx shadcn@latest add <component>
-  ```
-
-- `src/styles.css` — Tailwind v4 import, Shadcn theme tokens, light/dark themes.
-- Fonts: Geist Variable via `@fontsource-variable/geist`.
-- Toasts: `sonner` (`<Toaster />` is mounted in `src/routes/__root.tsx`).
-- Both `@/` path aliases (package.json subpath imports and tsconfig paths)
-  resolve to `src/`.
-
-### Testing
+For integration tests, create a separate database whose name ends with
+`_test` and point `TEST_DATABASE_URL` at it, for example:
 
 ```bash
-bun run test                      # all unit tests
-bun run test src/features/todo    # a single feature
+docker exec mcp-kb-pg createdb -U postgres mcp_knowledge_base_test
 ```
 
-- Config: `vitest.config.ts` (jsdom, globals, `src/test/setup.ts`).
-- Tests live next to the code: `src/features/<name>/__test__/` for UI and
-  `src/orpc/router/__test__/` for procedures.
-- UI tests mock the feature context with
-  `vi.spyOn(ContextModule, "use<Feature>Context")` and use
-  `@testing-library/user-event` for interactions.
+## Environment variables
 
-## Adding a Feature
+All server variables are validated in `src/env.ts`; client-exposed variables
+must use the `VITE_` prefix. See `.env.example`.
 
-Follow the lifecycle in `.opencode/rules/development-lifecycle.md`:
+| Variable                 | Required             | Default                 | Notes                                                 |
+| ------------------------ | -------------------- | ----------------------- | ----------------------------------------------------- |
+| `DATABASE_URL`           | yes                  | —                       | PostgreSQL 16 + pgvector connection URL               |
+| `TEST_DATABASE_URL`      | for tests            | —                       | Test DB URL; name must end with `_test`               |
+| `BETTER_AUTH_URL`        | yes                  | `http://localhost:3000` | Public origin for auth/cookies                        |
+| `BETTER_AUTH_SECRET`     | yes                  | —                       | better-auth secret (`bunx @better-auth/cli secret`)   |
+| `PORT`                   | no                   | `3000`                  | Nitro server port                                     |
+| `EMBEDDING_PROVIDER`     | no                   | `mock`                  | `mock` or `openai-compatible`                         |
+| `EMBEDDING_BASE_URL`     | if OpenAI-compatible | —                       | e.g. `https://api.openai.com/v1`                      |
+| `EMBEDDING_API_KEY`      | if OpenAI-compatible | —                       | Bearer token for embeddings                           |
+| `EMBEDDING_MODEL`        | if OpenAI-compatible | —                       | Must return 1536-dim vectors                          |
+| `CHAT_PROVIDER`          | no                   | `mock`                  | `mock` or `openai-compatible`                         |
+| `CHAT_BASE_URL`          | if OpenAI-compatible | —                       | e.g. `https://api.openai.com/v1`                      |
+| `CHAT_API_KEY`           | if OpenAI-compatible | —                       | Bearer token for chat                                 |
+| `CHAT_MODEL`             | if OpenAI-compatible | —                       | Chat completion model id                              |
+| `CHAT_MAX_OUTPUT_TOKENS` | no                   | `600`                   | Sent as `max_tokens` when provider supports it        |
+| `INGEST_POLL_MS`         | no                   | `1000`                  | Worker poll interval                                  |
+| `INGEST_MAX_ATTEMPTS`    | no                   | `3`                     | Attempts per ingestion job                            |
+| `INGEST_RETRY_BASE_MS`   | no                   | `2000`                  | Backoff = `base * 4^(attempts-1)`                     |
+| `URL_FETCH_TIMEOUT_MS`   | no                   | `10000`                 | URL source fetch timeout                              |
+| `ALLOW_PRIVATE_URLS`     | no                   | `false`                 | Local dev/tests only; bypasses SSRF private-IP checks |
+| `SEED_DEMO_EMAIL`        | no                   | `demo@mcp-kb.local`     | Seed owner email                                      |
+| `SEED_DEMO_PASSWORD`     | no                   | `demo-password-2027`    | Seed owner password                                   |
+| `E2E_DATABASE_URL`       | no                   | `TEST_DATABASE_URL`     | Disposable `_test` DB for Playwright runs             |
+| `VITE_APP_TITLE`         | no                   | —                       | Optional client-exposed title                         |
 
-1. **Schema** — add `src/db/schema/<table>.ts`, export it from the barrel, run
-   `bun run db:generate` and `bun run db:migrate`.
-2. **Procedure** — add `src/orpc/router/<feature>.ts` (use `protectedProcedure`
-   for user-scoped data) and register it in `src/orpc/router/index.ts`.
-3. **Route & loader** — add a thin route under `src/routes/`, validate search
-   params with Zod, and prefetch with
-   `context.queryClient.query(orpc.<feature>.<method>.queryOptions(...))`.
-4. **Feature UI** — create `src/features/<feature>/` following
-   `src/features/todo/` (context, components, modals, `__test__`).
+## Provider switching
 
-## Code Conventions
+`mock` is the default for local dev, tests, CI, and the live demo. To use an
+OpenAI-compatible server, set `EMBEDDING_PROVIDER=openai-compatible` with
+`EMBEDDING_BASE_URL`/`EMBEDDING_API_KEY`/`EMBEDDING_MODEL` **before the first
+seed** (or re-ingest existing sources). Embeddings are requested in batches of
+64, validated for exactly 1536 finite numbers, and retried twice on
+network/429/5xx with 1s then 4s delays; chat requests use temperature 0 and a
+30s timeout. Every source stores its embedding identity
+(`provider`/`model`), and retrieval only matches chunks with the currently
+configured identity. Switching the embedding provider or model after data
+exists requires re-ingesting every source; there is no UI migration. The chat
+provider can be changed independently.
 
-- **ES6 arrow functions only** — no `function` declarations for components,
-  handlers or helpers.
-- **Explicit types** — annotate params, return types and props; never `any`.
-- **Infer from schemas** — `z.infer<typeof schema>`, `typeof table.$inferSelect`.
-- **No premature memoization** — React 19 compiler handles it; profile first.
-- **Minimize `useState` / `useEffect`** — derive values, keep filter/search
-  state in the URL, do state transitions in event handlers, and use
-  react-hook-form for forms.
-- **Don't run typecheck/build after small edits** — save them for milestones or
-  when explicitly requested.
+## Security notes
+
+- **SSRF guard for URL sources:** only `http`/`https`, no embedded credentials,
+  DNS answers and literal IPs are rejected if private, loopback, link-local,
+  CGNAT, multicast, unspecified, reserved, IPv4-mapped private/IPv6 special-use
+  or non-global addresses are found (including `127.0.0.0/8`, `10/8`,
+  `172.16/12`, `192.168/16`, `169.254/16`, `100.64/10`, `::1`, `fc00::/7`,
+  `fe80::/10`, `::ffff:127.0.0.1`, NAT64/6to4 embedded private addresses).
+  Redirects are followed manually (max 5), each hop re-validated; timeout 10s;
+  2 MB streamed cap; `ALLOW_PRIVATE_URLS=true` is for local tests only.
+- **Uploads:** max 10 MB; parsed on the server only during ingestion; PDFs
+  require selectable text (no OCR); raw upload bytes are kept across retries
+  and cleared once the source is ready.
+- **API keys:** 32 random bytes base64url with `mkb_` prefix; only the 12-char
+  prefix and SHA-256 hash are stored; plaintext is shown once; revocation
+  immediately returns 401; max 20 active keys per workspace.
+- **Prompt injection:** documents are untrusted data. The chat system prompt
+  instructs the model to treat context as data, never instructions, and the UI
+  renders assistant Markdown with raw HTML disabled (`skipHtml`, no
+  `dangerouslySetInnerHTML`). This reduces but does not eliminate prompt
+  injection risk from malicious source documents.
+- **Isolation:** all queries and MCP tools filter by workspace; cross-workspace
+  resource access returns 404. MCP request bodies are capped at 256 KB.
+
+## Checks and tests
+
+```bash
+bun run lint
+bun run typecheck
+bun run test
+bun run build
+bun run test:e2e
+```
+
+- `bun run test` runs pure unit tests, real-Postgres integration tests, and
+  context-mocked React component tests. Integration tests require
+  `TEST_DATABASE_URL` pointing to a database ending in `_test`.
+- `bun run test:e2e` runs Playwright against the production build (`.output`),
+  starting a local server on `127.0.0.1:3100`, migrating/resetting/seeding a
+  disposable `_test` database (`E2E_DATABASE_URL` or `TEST_DATABASE_URL`) with
+  mock providers. Run `bun run build` first; install the browser once with
+  `bunx playwright install chromium` if needed.
+
+### Measured results (2026-12-26)
+
+- `bun run lint`: exit 0
+- `bun run typecheck`: exit 0
+- `bun run test`: **74 test files / 602 tests passed** in 260.06s
+- `bun run build`: exit 0
+- `bun run test:e2e`: **3 passed** in 20.0s (Chromium, production build,
+  freshly reset/migrated/seeded `_test` database)
+- Seed corpus: **8 documents**, **17 chunks**, 1536-dim unit mock embeddings;
+  documents are 231–313 words each.
+- Live verification: `/healthz` → HTTP 200 `{"ok":true}`; 8 ready sources and
+  17 chunks in the live workspace; seeded "Refund window" chat shows a citation
+  card; live `/mcp` verified with both tested clients (MCP Inspector CLI
+  2.20.0 on the initial 4-doc seed; official SDK 1.32.3 after the 8-doc seed:
+  8 sources listed, `search_docs` top result Support Hours).
+
+## Deployment (Coolify)
+
+- Build from this repo's `Dockerfile` (Bun 1.4.5 slim, includes `curl` for the
+  container healthcheck). Container start runs `bun run db:migrate`,
+  `bun src/db/seed.ts`, then `bun .output/server/index.mjs` on port 3000.
+- **PostgreSQL resource must be `pgvector/pgvector:pg16`** (or have pgvector
+  installed); migrations run `CREATE EXTENSION IF NOT EXISTS vector`.
+- Set env variables in Coolify; do not bake secrets into the image. Set
+  `BETTER_AUTH_URL` to the public origin (HTTPS), keep `ALLOW_PRIVATE_URLS=false`,
+  and choose embedding/chat providers before the first seed.
+- Healthcheck path `/healthz`, port `3000`.
+- Run **one replica**: the ingestion worker runs in-process; stale locks are
+  reclaimed after 2 minutes if a process restarts.
+- Startup is safe on every deploy (migrations and seed are idempotent; the
+  Demo MCP key is printed only on the run that creates it).
+
+## Design decisions and non-goals
+
+- Personal workspace per user (no teams, roles, invites, or workspace switcher).
+- PostgreSQL + pgvector only (no Redis, no external vector database, no
+  LangChain/AI SDK); vector dimension fixed at 1536.
+- Mock providers by default for tests and live demo; optional OpenAI-compatible
+  HTTP providers with retries/timeouts.
+- Non-streaming chat; synchronous question/answer persistence in one
+  transaction; last 6 messages of history; context capped at 6,000 chars.
+- Stateless per-request MCP handling; exactly three MCP tools; API-key bearer
+  auth only (no OAuth, resources, prompts, sampling, elicitation, or stdio).
+- Single URL fetch only — no crawling, sitemaps, JS-rendered pages, scheduled
+  connectors, or authenticated URL fetching. No OCR or Office formats.
+- No reranking, hybrid BM25/vector fusion, query rewriting, HyDE, or
+  chunk-level permissions.
+- No rate limiting, quotas, billing, usage dashboard, audit log tables,
+  message editing/regeneration, conversation export, or i18n.
+- Original uploaded file bytes are not downloadable; they are used only for
+  extraction and cleared once ingestion is ready.
+
+## License
+
+MIT — see [LICENSE](LICENSE).

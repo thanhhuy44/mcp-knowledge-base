@@ -11,10 +11,16 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AuthenicatedRouteRouteImport } from './routes/_authenicated/route'
+import { Route as HealthzRouteImport } from './routes/healthz'
 import { Route as LoginRouteImport } from './routes/login'
+import { Route as McpRouteImport } from './routes/mcp'
 import { Route as RegisterRouteImport } from './routes/register'
 import { Route as ApiSplatRouteImport } from './routes/api.$'
-import { Route as AuthenicatedTodosIndexRouteImport } from './routes/_authenicated/todos/index'
+import { Route as AuthenicatedChatIndexRouteImport } from './routes/_authenicated/chat/index'
+import { Route as AuthenicatedChatConversationIdRouteImport } from './routes/_authenicated/chat/$conversationId'
+import { Route as AuthenicatedKeysIndexRouteImport } from './routes/_authenicated/keys/index'
+import { Route as AuthenicatedSourcesIndexRouteImport } from './routes/_authenicated/sources/index'
+import { Route as AuthenicatedSourcesSourceIdRouteImport } from './routes/_authenicated/sources/$sourceId'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as ApiRpcSplatRouteImport } from './routes/api.rpc.$'
 
@@ -27,9 +33,19 @@ const AuthenicatedRouteRoute = AuthenicatedRouteRouteImport.update({
   id: '/_authenicated',
   getParentRoute: () => rootRouteImport,
 } as any)
+const HealthzRoute = HealthzRouteImport.update({
+  id: '/healthz',
+  path: '/healthz',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const LoginRoute = LoginRouteImport.update({
   id: '/login',
   path: '/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const McpRoute = McpRouteImport.update({
+  id: '/mcp',
+  path: '/mcp',
   getParentRoute: () => rootRouteImport,
 } as any)
 const RegisterRoute = RegisterRouteImport.update({
@@ -42,11 +58,34 @@ const ApiSplatRoute = ApiSplatRouteImport.update({
   path: '/api/$',
   getParentRoute: () => rootRouteImport,
 } as any)
-const AuthenicatedTodosIndexRoute = AuthenicatedTodosIndexRouteImport.update({
-  id: '/todos/',
-  path: '/todos/',
+const AuthenicatedChatIndexRoute = AuthenicatedChatIndexRouteImport.update({
+  id: '/chat/',
+  path: '/chat/',
   getParentRoute: () => AuthenicatedRouteRoute,
 } as any)
+const AuthenicatedChatConversationIdRoute =
+  AuthenicatedChatConversationIdRouteImport.update({
+    id: '/chat/$conversationId',
+    path: '/chat/$conversationId',
+    getParentRoute: () => AuthenicatedRouteRoute,
+  } as any)
+const AuthenicatedKeysIndexRoute = AuthenicatedKeysIndexRouteImport.update({
+  id: '/keys/',
+  path: '/keys/',
+  getParentRoute: () => AuthenicatedRouteRoute,
+} as any)
+const AuthenicatedSourcesIndexRoute =
+  AuthenicatedSourcesIndexRouteImport.update({
+    id: '/sources/',
+    path: '/sources/',
+    getParentRoute: () => AuthenicatedRouteRoute,
+  } as any)
+const AuthenicatedSourcesSourceIdRoute =
+  AuthenicatedSourcesSourceIdRouteImport.update({
+    id: '/sources/$sourceId',
+    path: '/sources/$sourceId',
+    getParentRoute: () => AuthenicatedRouteRoute,
+  } as any)
 const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
   id: '/api/auth/$',
   path: '/api/auth/$',
@@ -60,68 +99,106 @@ const ApiRpcSplatRoute = ApiRpcSplatRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/healthz': typeof HealthzRoute
   '/login': typeof LoginRoute
+  '/mcp': typeof McpRoute
   '/register': typeof RegisterRoute
   '/api/$': typeof ApiSplatRoute
+  '/chat/$conversationId': typeof AuthenicatedChatConversationIdRoute
+  '/sources/$sourceId': typeof AuthenicatedSourcesSourceIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/rpc/$': typeof ApiRpcSplatRoute
-  '/todos/': typeof AuthenicatedTodosIndexRoute
+  '/chat/': typeof AuthenicatedChatIndexRoute
+  '/keys/': typeof AuthenicatedKeysIndexRoute
+  '/sources/': typeof AuthenicatedSourcesIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/healthz': typeof HealthzRoute
   '/login': typeof LoginRoute
+  '/mcp': typeof McpRoute
   '/register': typeof RegisterRoute
   '/api/$': typeof ApiSplatRoute
+  '/chat/$conversationId': typeof AuthenicatedChatConversationIdRoute
+  '/sources/$sourceId': typeof AuthenicatedSourcesSourceIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/rpc/$': typeof ApiRpcSplatRoute
-  '/todos': typeof AuthenicatedTodosIndexRoute
+  '/chat': typeof AuthenicatedChatIndexRoute
+  '/keys': typeof AuthenicatedKeysIndexRoute
+  '/sources': typeof AuthenicatedSourcesIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/_authenicated': typeof AuthenicatedRouteRouteWithChildren
+  '/healthz': typeof HealthzRoute
   '/login': typeof LoginRoute
+  '/mcp': typeof McpRoute
   '/register': typeof RegisterRoute
   '/api/$': typeof ApiSplatRoute
+  '/_authenicated/chat/$conversationId': typeof AuthenicatedChatConversationIdRoute
+  '/_authenicated/sources/$sourceId': typeof AuthenicatedSourcesSourceIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/rpc/$': typeof ApiRpcSplatRoute
-  '/_authenicated/todos/': typeof AuthenicatedTodosIndexRoute
+  '/_authenicated/chat/': typeof AuthenicatedChatIndexRoute
+  '/_authenicated/keys/': typeof AuthenicatedKeysIndexRoute
+  '/_authenicated/sources/': typeof AuthenicatedSourcesIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/healthz'
     | '/login'
+    | '/mcp'
     | '/register'
     | '/api/$'
+    | '/chat/$conversationId'
+    | '/sources/$sourceId'
     | '/api/auth/$'
     | '/api/rpc/$'
-    | '/todos/'
+    | '/chat/'
+    | '/keys/'
+    | '/sources/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/healthz'
     | '/login'
+    | '/mcp'
     | '/register'
     | '/api/$'
+    | '/chat/$conversationId'
+    | '/sources/$sourceId'
     | '/api/auth/$'
     | '/api/rpc/$'
-    | '/todos'
+    | '/chat'
+    | '/keys'
+    | '/sources'
   id:
     | '__root__'
     | '/'
     | '/_authenicated'
+    | '/healthz'
     | '/login'
+    | '/mcp'
     | '/register'
     | '/api/$'
+    | '/_authenicated/chat/$conversationId'
+    | '/_authenicated/sources/$sourceId'
     | '/api/auth/$'
     | '/api/rpc/$'
-    | '/_authenicated/todos/'
+    | '/_authenicated/chat/'
+    | '/_authenicated/keys/'
+    | '/_authenicated/sources/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AuthenicatedRouteRoute: typeof AuthenicatedRouteRouteWithChildren
+  HealthzRoute: typeof HealthzRoute
   LoginRoute: typeof LoginRoute
+  McpRoute: typeof McpRoute
   RegisterRoute: typeof RegisterRoute
   ApiSplatRoute: typeof ApiSplatRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
@@ -144,11 +221,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenicatedRouteRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/healthz': {
+      id: '/healthz'
+      path: '/healthz'
+      fullPath: '/healthz'
+      preLoaderRoute: typeof HealthzRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/login': {
       id: '/login'
       path: '/login'
       fullPath: '/login'
       preLoaderRoute: typeof LoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/mcp': {
+      id: '/mcp'
+      path: '/mcp'
+      fullPath: '/mcp'
+      preLoaderRoute: typeof McpRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/register': {
@@ -165,11 +256,39 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/_authenicated/todos/': {
-      id: '/_authenicated/todos/'
-      path: '/todos'
-      fullPath: '/todos/'
-      preLoaderRoute: typeof AuthenicatedTodosIndexRouteImport
+    '/_authenicated/chat/': {
+      id: '/_authenicated/chat/'
+      path: '/chat'
+      fullPath: '/chat/'
+      preLoaderRoute: typeof AuthenicatedChatIndexRouteImport
+      parentRoute: typeof AuthenicatedRouteRoute
+    }
+    '/_authenicated/chat/$conversationId': {
+      id: '/_authenicated/chat/$conversationId'
+      path: '/chat/$conversationId'
+      fullPath: '/chat/$conversationId'
+      preLoaderRoute: typeof AuthenicatedChatConversationIdRouteImport
+      parentRoute: typeof AuthenicatedRouteRoute
+    }
+    '/_authenicated/keys/': {
+      id: '/_authenicated/keys/'
+      path: '/keys'
+      fullPath: '/keys/'
+      preLoaderRoute: typeof AuthenicatedKeysIndexRouteImport
+      parentRoute: typeof AuthenicatedRouteRoute
+    }
+    '/_authenicated/sources/': {
+      id: '/_authenicated/sources/'
+      path: '/sources'
+      fullPath: '/sources/'
+      preLoaderRoute: typeof AuthenicatedSourcesIndexRouteImport
+      parentRoute: typeof AuthenicatedRouteRoute
+    }
+    '/_authenicated/sources/$sourceId': {
+      id: '/_authenicated/sources/$sourceId'
+      path: '/sources/$sourceId'
+      fullPath: '/sources/$sourceId'
+      preLoaderRoute: typeof AuthenicatedSourcesSourceIdRouteImport
       parentRoute: typeof AuthenicatedRouteRoute
     }
     '/api/auth/$': {
@@ -190,11 +309,19 @@ declare module '@tanstack/react-router' {
 }
 
 interface AuthenicatedRouteRouteChildren {
-  AuthenicatedTodosIndexRoute: typeof AuthenicatedTodosIndexRoute
+  AuthenicatedChatConversationIdRoute: typeof AuthenicatedChatConversationIdRoute
+  AuthenicatedSourcesSourceIdRoute: typeof AuthenicatedSourcesSourceIdRoute
+  AuthenicatedChatIndexRoute: typeof AuthenicatedChatIndexRoute
+  AuthenicatedKeysIndexRoute: typeof AuthenicatedKeysIndexRoute
+  AuthenicatedSourcesIndexRoute: typeof AuthenicatedSourcesIndexRoute
 }
 
 const AuthenicatedRouteRouteChildren: AuthenicatedRouteRouteChildren = {
-  AuthenicatedTodosIndexRoute: AuthenicatedTodosIndexRoute,
+  AuthenicatedChatConversationIdRoute: AuthenicatedChatConversationIdRoute,
+  AuthenicatedSourcesSourceIdRoute: AuthenicatedSourcesSourceIdRoute,
+  AuthenicatedChatIndexRoute: AuthenicatedChatIndexRoute,
+  AuthenicatedKeysIndexRoute: AuthenicatedKeysIndexRoute,
+  AuthenicatedSourcesIndexRoute: AuthenicatedSourcesIndexRoute,
 }
 
 const AuthenicatedRouteRouteWithChildren =
@@ -203,7 +330,9 @@ const AuthenicatedRouteRouteWithChildren =
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AuthenicatedRouteRoute: AuthenicatedRouteRouteWithChildren,
+  HealthzRoute: HealthzRoute,
   LoginRoute: LoginRoute,
+  McpRoute: McpRoute,
   RegisterRoute: RegisterRoute,
   ApiSplatRoute: ApiSplatRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,

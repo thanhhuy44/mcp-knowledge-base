@@ -1,20 +1,24 @@
-import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
+import { createFileRoute, Outlet } from "@tanstack/react-router";
 
-import { getSession } from "@/lib/auth/functions";
+import { AppShell } from "@/features/shell";
+import {
+  loadShellContext,
+  type ShellUser,
+} from "@/features/shell/route-guards";
 
-// Component Layout Wrapper for authenticated pages
+const AuthenticatedLayout = (): React.ReactNode => {
+  const { user } = Route.useRouteContext();
+
+  return (
+    <AppShell user={user}>
+      <Outlet />
+    </AppShell>
+  );
+};
 
 export const Route = createFileRoute("/_authenicated")({
-  beforeLoad: async () => {
-    const session = await getSession();
-    if (!session) {
-      throw redirect({ to: "/login" });
-    }
-    return { user: session.user };
+  beforeLoad: async (): Promise<{ user: ShellUser }> => {
+    return await loadShellContext();
   },
-  component: RouteComponent,
+  component: AuthenticatedLayout,
 });
-
-function RouteComponent() {
-  return <Outlet />;
-}
