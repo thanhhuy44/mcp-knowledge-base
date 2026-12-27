@@ -1,14 +1,21 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-export const Route = createFileRoute("/")({ component: Home });
+import { LandingPage } from "@/features/landing";
 
-function Home() {
-  return (
-    <div className="p-8">
-      <h1 className="text-4xl font-bold">Welcome to TanStack Start</h1>
-      <p className="mt-4 text-lg">
-        Edit <code>src/routes/index.tsx</code> to get started.
-      </p>
-    </div>
-  );
-}
+type LandingHeadMeta = Array<
+  { title: string } | { name: string; content: string }
+>;
+
+export const Route = createFileRoute("/")({
+  head: (): { meta: LandingHeadMeta } => ({
+    meta: [
+      { title: "MCP Knowledge Base — Ask your docs. See the source." },
+      {
+        name: "description",
+        content:
+          "A knowledge base for asking questions about your documents and checking the passages behind the answers.",
+      },
+    ],
+  }),
+  component: LandingPage,
+});
