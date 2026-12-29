@@ -21,7 +21,7 @@ export const CitationList = ({
   return (
     <ul
       aria-label="Sources cited"
-      className="mt-3 grid min-w-0 gap-2 sm:grid-cols-2"
+      className="mt-4 grid min-w-0 gap-2 sm:grid-cols-2"
     >
       {citations.map((citation, index) => {
         const number = markers[index] ?? index + 1;
@@ -31,9 +31,9 @@ export const CitationList = ({
             <Link
               to="/sources/$sourceId"
               params={{ sourceId: citation.sourceId }}
-              className="flex min-h-11 min-w-0 items-start gap-2 rounded-lg border bg-background p-3 text-left transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+              className="flex min-h-11 min-w-0 items-start gap-3 rounded-xl bg-background p-3 text-left ring-1 ring-foreground/10 transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
             >
-              <span className="shrink-0 text-xs font-semibold text-muted-foreground">
+              <span className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-xs font-semibold text-muted-foreground">
                 [{number}]
               </span>
               <span className="min-w-0 space-y-1">

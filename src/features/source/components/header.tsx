@@ -13,9 +13,11 @@ export const SourceHeader = (): React.ReactNode => {
   };
 
   return (
-    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-      <div className="space-y-1">
-        <h1 className="text-2xl font-semibold tracking-tight">Sources</h1>
+    <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+      <div className="space-y-1.5">
+        <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
+          Sources
+        </h1>
         <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
           Add PDF, Markdown, or TXT files, paste text, or fetch a single web
           page. Sources are extracted, chunked and embedded in the background.
@@ -24,7 +26,7 @@ export const SourceHeader = (): React.ReactNode => {
       <Button
         type="button"
         onClick={handleAddSource}
-        className="h-11 w-fit px-4"
+        className="h-11 w-fit shrink-0 px-4"
       >
         <PlusIcon aria-hidden="true" />
         Add source

@@ -17,7 +17,7 @@ export const ChatMain = (): React.ReactNode => {
   return (
     <section
       aria-labelledby="chat-main-heading"
-      className="flex min-h-[60vh] min-w-0 flex-1 flex-col gap-5 rounded-xl border bg-card p-4 sm:p-6"
+      className="flex min-h-[60vh] min-w-0 flex-1 flex-col gap-5 rounded-2xl bg-card p-4 ring-1 ring-foreground/10 sm:p-6"
     >
       <h1
         id="chat-main-heading"
@@ -28,11 +28,11 @@ export const ChatMain = (): React.ReactNode => {
 
       {!conversationId ? (
         <>
-          <div className="flex flex-1 flex-col items-start justify-center gap-2 py-8 sm:py-12">
-            <h2 className="text-lg font-semibold tracking-tight">
+          <div className="flex flex-1 flex-col justify-center gap-2 py-8 sm:py-12">
+            <h2 className="text-2xl font-semibold tracking-tight sm:text-3xl">
               Ask your sources
             </h2>
-            <p className="max-w-xl text-sm leading-6 text-muted-foreground">
+            <p className="max-w-xl text-sm leading-6 text-muted-foreground sm:text-base">
               Answers are grounded in your workspace sources and include
               citations. Add a source first if you have not added one yet.
             </p>
@@ -42,7 +42,7 @@ export const ChatMain = (): React.ReactNode => {
       ) : conversationQuery.isLoading && !data ? (
         <div
           role="status"
-          className="flex flex-1 items-center justify-center rounded-xl border border-dashed p-8 text-sm text-muted-foreground"
+          className="flex flex-1 items-center justify-center rounded-xl border border-dashed border-border p-8 text-sm text-muted-foreground"
         >
           Loading conversation...
         </div>
@@ -100,11 +100,11 @@ export const ChatMain = (): React.ReactNode => {
             </div>
           ) : null}
           {messages.length === 0 ? (
-            <div className="flex flex-1 items-center justify-center rounded-xl border border-dashed p-8 text-sm text-muted-foreground">
+            <div className="flex flex-1 items-center justify-center rounded-xl border border-dashed border-border p-8 text-sm text-muted-foreground">
               No messages yet
             </div>
           ) : (
-            <ol aria-label="Messages" className="flex flex-1 flex-col gap-5">
+            <ol aria-label="Messages" className="flex flex-1 flex-col gap-6">
               {messages.map((message: ChatMessage) => (
                 <li
                   key={message.id}
@@ -118,11 +118,11 @@ export const ChatMain = (): React.ReactNode => {
                     {message.role === "user" ? "You" : "Assistant"}
                   </span>
                   {message.role === "user" ? (
-                    <div className="max-w-[90%] rounded-xl bg-muted px-4 py-3 text-sm leading-6 break-words whitespace-pre-wrap">
+                    <div className="max-w-[90%] rounded-2xl bg-muted px-4 py-3 text-sm leading-6 break-words whitespace-pre-wrap">
                       {message.content}
                     </div>
                   ) : (
-                    <div className="w-full min-w-0 rounded-xl border bg-background px-4 py-3">
+                    <div className="w-full min-w-0">
                       <MarkdownMessage content={message.content} />
                       <CitationList
                         content={message.content}

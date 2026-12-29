@@ -66,7 +66,7 @@ export const Composer = (): React.ReactNode => {
     <form
       noValidate
       onSubmit={handleSubmit}
-      className="space-y-2 border-t pt-4"
+      className="sticky bottom-0 z-10 -mx-4 -mb-4 mt-auto space-y-2 rounded-b-2xl border-t border-border bg-card px-4 pt-4 pb-4 sm:-mx-6 sm:-mb-6 sm:px-6 sm:pb-6"
     >
       <div className="space-y-1.5">
         <label htmlFor={MESSAGE_INPUT_ID} className="text-sm font-medium">
@@ -85,7 +85,7 @@ export const Composer = (): React.ReactNode => {
           disabled={isPending}
           aria-invalid={errorMessage ? true : undefined}
           aria-describedby={describedBy}
-          className="min-h-24 resize-y"
+          className="min-h-24 resize-y bg-background"
         />
       </div>
 

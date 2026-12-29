@@ -60,13 +60,13 @@ export const LoginPage = (): React.ReactNode => {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background px-4 py-8 text-foreground sm:px-6 sm:py-10">
-      <Card className="w-full max-w-sm border-t-2 border-primary ring-border">
-        <CardHeader className="gap-1.5">
+    <main className="flex min-h-screen items-center justify-center bg-background px-4 py-10 text-foreground sm:px-6 sm:py-16">
+      <Card className="w-full max-w-md">
+        <CardHeader className="gap-2">
           <CardTitle
             role="heading"
             aria-level={1}
-            className="text-xl font-semibold tracking-tight"
+            className="text-2xl font-semibold tracking-tight"
           >
             Sign In
           </CardTitle>
@@ -79,7 +79,7 @@ export const LoginPage = (): React.ReactNode => {
             <form
               noValidate
               onSubmit={form.handleSubmit(onSubmit)}
-              className="space-y-4"
+              className="space-y-5"
             >
               <FormField
                 control={form.control}
@@ -132,7 +132,7 @@ export const LoginPage = (): React.ReactNode => {
           </Form>
         </CardContent>
         <CardFooter>
-          <p className="w-full text-center text-muted-foreground text-sm">
+          <p className="w-full text-center text-sm text-muted-foreground">
             Don&apos;t have an account?{" "}
             <Link to="/register" className={footerLinkClassName}>
               Sign up
@@ -140,6 +140,6 @@ export const LoginPage = (): React.ReactNode => {
           </p>
         </CardFooter>
       </Card>
-    </div>
+    </main>
   );
 };

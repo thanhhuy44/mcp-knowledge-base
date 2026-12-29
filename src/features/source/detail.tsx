@@ -18,7 +18,7 @@ export const SourceDetailContent = (): React.ReactNode => {
       {detailQuery.isLoading ? (
         <div
           role="status"
-          className="rounded-xl border p-8 text-center text-sm text-muted-foreground"
+          className="rounded-xl bg-card p-8 text-center text-sm text-muted-foreground ring-1 ring-foreground/10"
         >
           Loading source...
         </div>

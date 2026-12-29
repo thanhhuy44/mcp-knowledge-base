@@ -28,7 +28,7 @@ export const ChatSidebar = (): React.ReactNode => {
   return (
     <aside
       aria-labelledby="chat-conversations-heading"
-      className="flex w-full min-w-0 flex-col gap-4 rounded-xl border bg-card p-4 lg:w-[264px] lg:shrink-0"
+      className="flex w-full min-w-0 flex-col gap-4 rounded-xl bg-card p-4 ring-1 ring-foreground/10 lg:sticky lg:top-6 lg:w-64 lg:shrink-0"
     >
       <div className="flex flex-col gap-3">
         <h2
@@ -40,7 +40,7 @@ export const ChatSidebar = (): React.ReactNode => {
         <Link
           to="/chat"
           className={cn(
-            buttonVariants({ variant: "outline" }),
+            buttonVariants({ variant: "default" }),
             "min-h-11 w-full justify-start gap-2",
           )}
         >
@@ -52,7 +52,7 @@ export const ChatSidebar = (): React.ReactNode => {
       {showLoading ? (
         <div
           role="status"
-          className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground"
+          className="rounded-lg border border-dashed border-border p-4 text-sm text-muted-foreground"
         >
           Loading conversations...
         </div>
@@ -81,7 +81,7 @@ export const ChatSidebar = (): React.ReactNode => {
           </Button>
         </div>
       ) : !hasConversations ? (
-        <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
+        <p className="rounded-lg border border-dashed border-border p-4 text-sm text-muted-foreground">
           No conversations yet
         </p>
       ) : (

@@ -111,8 +111,8 @@ export const SourceFilter = (): React.ReactNode => {
   }, []);
 
   return (
-    <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
-      <div className="relative min-w-0 flex-1 lg:max-w-sm">
+    <div className="flex flex-col gap-2 rounded-xl bg-card p-2 ring-1 ring-foreground/10 sm:flex-row sm:flex-wrap sm:items-center">
+      <div className="relative min-w-0 flex-1 sm:min-w-56">
         <Label htmlFor="source-search" className="sr-only">
           Search sources
         </Label>
@@ -126,7 +126,7 @@ export const SourceFilter = (): React.ReactNode => {
           placeholder="Search by title..."
           value={draft ?? searchParams.q ?? ""}
           onChange={handleSearchChange}
-          className="h-11 pl-9"
+          className="h-11 bg-transparent pl-9"
         />
       </div>
 

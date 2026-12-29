@@ -9,11 +9,11 @@ export const SourceDetailChunks = (): React.ReactNode => {
   }
 
   return (
-    <section
-      aria-labelledby="source-chunks-heading"
-      className="space-y-4 rounded-xl border p-4 sm:p-5"
-    >
-      <h2 id="source-chunks-heading" className="text-base font-semibold">
+    <section aria-labelledby="source-chunks-heading" className="space-y-4">
+      <h2
+        id="source-chunks-heading"
+        className="text-lg font-semibold tracking-tight"
+      >
         Chunks
       </h2>
       {source.chunks.length === 0 ? (
@@ -25,13 +25,13 @@ export const SourceDetailChunks = (): React.ReactNode => {
           {source.chunks.map((chunk) => (
             <li
               key={chunk.id}
-              className="space-y-2 rounded-lg border bg-muted/20 p-3"
+              className="space-y-2 rounded-xl bg-card p-4 ring-1 ring-foreground/10"
             >
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
                 <span className="font-medium text-foreground">
                   Chunk {chunk.ordinal}
                 </span>
-                <span>{chunk.charCount} chars</span>
+                <span className="tabular-nums">{chunk.charCount} chars</span>
               </div>
               <pre className="font-sans text-sm leading-6 break-words whitespace-pre-wrap">
                 {chunk.content}

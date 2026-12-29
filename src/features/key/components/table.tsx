@@ -76,7 +76,7 @@ export const KeyTable = (): React.ReactNode => {
     return (
       <div
         role="status"
-        className="rounded-xl border p-8 text-center text-sm text-muted-foreground"
+        className="rounded-xl bg-card p-8 text-center text-sm text-muted-foreground ring-1 ring-foreground/10"
       >
         Loading API keys...
       </div>
@@ -87,7 +87,7 @@ export const KeyTable = (): React.ReactNode => {
 
   if (items.length === 0) {
     return (
-      <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed px-6 py-12 text-center">
+      <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-border bg-card/40 px-6 py-12 text-center">
         <div className="space-y-1">
           <p className="font-medium">No API keys yet</p>
           <p className="max-w-md text-sm leading-6 text-muted-foreground">
@@ -103,16 +103,44 @@ export const KeyTable = (): React.ReactNode => {
   }
 
   return (
-    <div className="rounded-xl border bg-card">
+    <div className="overflow-hidden rounded-xl bg-card ring-1 ring-foreground/10">
       <Table aria-label="Workspace API keys">
-        <TableHeader>
+        <TableHeader className="bg-muted/40">
           <TableRow>
-            <TableHead scope="col">Name</TableHead>
-            <TableHead scope="col">Key prefix</TableHead>
-            <TableHead scope="col">Created</TableHead>
-            <TableHead scope="col">Last used</TableHead>
-            <TableHead scope="col">Status</TableHead>
-            <TableHead scope="col" className="text-right">
+            <TableHead
+              scope="col"
+              className="text-xs font-medium text-muted-foreground"
+            >
+              Name
+            </TableHead>
+            <TableHead
+              scope="col"
+              className="text-xs font-medium text-muted-foreground"
+            >
+              Key prefix
+            </TableHead>
+            <TableHead
+              scope="col"
+              className="text-xs font-medium text-muted-foreground"
+            >
+              Created
+            </TableHead>
+            <TableHead
+              scope="col"
+              className="text-xs font-medium text-muted-foreground"
+            >
+              Last used
+            </TableHead>
+            <TableHead
+              scope="col"
+              className="text-xs font-medium text-muted-foreground"
+            >
+              Status
+            </TableHead>
+            <TableHead
+              scope="col"
+              className="text-right text-xs font-medium text-muted-foreground"
+            >
               Actions
             </TableHead>
           </TableRow>
@@ -125,7 +153,7 @@ export const KeyTable = (): React.ReactNode => {
               <TableRow key={key.id}>
                 <TableCell className="font-medium">{key.name}</TableCell>
                 <TableCell>
-                  <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-foreground">
+                  <code className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-xs text-foreground">
                     {key.keyPrefix}…
                   </code>
                 </TableCell>
@@ -139,7 +167,16 @@ export const KeyTable = (): React.ReactNode => {
                   {isRevoked ? (
                     <Badge variant="destructive">Revoked</Badge>
                   ) : (
-                    <Badge variant="secondary">Active</Badge>
+                    <Badge
+                      variant="outline"
+                      className="border-transparent bg-green-600/10 text-foreground dark:bg-green-400/10"
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="size-1.5 shrink-0 rounded-full bg-green-600 dark:bg-green-400"
+                      />
+                      Active
+                    </Badge>
                   )}
                 </TableCell>
                 <TableCell className="text-right">
